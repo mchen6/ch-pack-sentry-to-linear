@@ -116,7 +116,7 @@ test('one write at a time, most frequent first: a create, a comment, and a creat
 });
 
 test('a write refused for that issue alone: it is listed as failed with its class, and the next issue is still written', async () => {
-  for (const why of ['input', 'late', 'dup', 'store', 'busy', 'unread']) {
+  for (const why of ['input', 'late', 'dup', 'store', 'busy', 'unread', 'unclear']) {
     fakes.reset();
     const s = standIn([sentryItem(1), sentryItem(2)]);
     fakes.answers = (action, input) => (input.entry.shortId === 'ACME-API-1' ? {written: false, why, detail: 'fixed text'} : created(input));

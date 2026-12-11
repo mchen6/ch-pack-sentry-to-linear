@@ -32,6 +32,7 @@ test('a write that failed: each class in its own words, the stop lines on the en
     [{kind: 'create', why: 'busy'}, `Not written: another pack 2 run on this machine was writing. ${AFTER}`],
     [{kind: 'comment', why: 'team'}, `Not written: its Linear issue is no longer in the team in your settings. ${AFTER}`],
     [{kind: 'create', why: 'unread'}, `Not written: Linear's issues couldn't be read to check it isn't already there. ${AFTER}`],
+    [{kind: 'create', why: 'unclear'}, `Not written: more than one Linear issue links to this Sentry issue, or Linear's times for them couldn't be read. ${AFTER}`],
     [{kind: 'comment', why: 'unread'}, `Not written: Linear's comments on that issue couldn't be read to check pack 2 hasn't already commented in the last day. ${AFTER}`],
     [{kind: 'comment', why: 'unclear'}, `Not written: more than one Linear issue links to this Sentry issue, or Linear's times for them couldn't be read. ${AFTER}`]
   ];
