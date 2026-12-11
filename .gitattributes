@@ -1,0 +1,9 @@
+lib/match.js text eol=lf
+lib/batch.js text eol=lf
+lib/sentry-link.js text eol=lf
+lib/plain.js text eol=lf
+test/*.sha256 text eol=lf
+lib/parts.js text eol=lf
+testing/stand-in.js text eol=lf
+testing/linear-answers.js text eol=lf
+lib/linear-link.js text eol=lf

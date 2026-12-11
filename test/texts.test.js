@@ -1,0 +1,94 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const texts = require('../lib/texts');
+
+const URL = 'https://linear.app/acme-example/issue/ENG-90';
+const AFTER = 'The run went on with the next one.';
+
+test('a write that failed: each class in its own words, the stop lines on the entry that stopped the run', () => {
+  const rows = [
+    [{kind: 'create', why: 'scope'}, 'This Linear key can\'t create issues or comments, so this issue and the rest of the run are drafts.'],
+    [{kind: 'comment', why: 'rate'}, 'Linear\'s rate limit was reached, so nothing more was written in this run; the rest are drafts.'],
+    [{kind: 'create', why: 'team', identifier: 'OPS-7', url: 'https://linear.app/acme-example/issue/OPS-7/x'},
+      'Linear put the new issue OPS-7 in a team other than the one in your settings: https://linear.app/acme-example/issue/OPS-7/x. Nothing more was written in this run; the rest are drafts.'],
+    [{kind: 'create', why: 'team', identifier: null, url: 'https://linear.app/acme-example/issue/OPS-7/x'},
+      'Linear put the new issue in a team other than the one in your settings: https://linear.app/acme-example/issue/OPS-7/x. Nothing more was written in this run; the rest are drafts.'],
+    [{kind: 'create', why: 'team', identifier: null, url: null},
+      'Linear put the new issue in a team other than the one in your settings, without giving its id or link. Nothing more was written in this run; the rest are drafts.'],
+    [{kind: 'create', why: 'team', identifier: 'OPS-7', url: null},
+      'Linear put the new issue OPS-7 in a team other than the one in your settings. Nothing more was written in this run; the rest are drafts.'],
+    [{kind: 'create', why: 'cap', cap: 'creates'}, 'Pack 2 has created 20 issues in this team in the last 24 hours, its limit, so the rest of the new issues are drafts.'],
+    [{kind: 'create', why: 'cap', cap: 'readBack'}, 'Pack 2 couldn\'t read this team\'s recent issues to check its limit, so the rest of the new issues are drafts.'],
+    [{kind: 'create', why: 'cap', cap: 'tooMany'}, 'This team created more than 1,000 issues in the last day, more than pack 2 can check against its limit, so pack 2 only drafts new issues while that lasts.'],
+    [{kind: 'comment', why: 'cap', cap: 'comments'}, 'Pack 2 has added 50 comments in this team in the last 24 hours, its limit, so the rest of the comments are drafts.'],
+    [{kind: 'comment', why: 'cap', cap: 'storeYoung'}, 'Comments are drafts: on a machine pack 2 has run on for less than 24 hours, it can\'t yet count this team\'s comments against its daily limit.'],
+    [{kind: 'comment', why: 'cap', cap: 'oneADay'}, `Not written: pack 2 already commented on this Linear issue in the last day. ${AFTER}`],
+    [{kind: 'create', why: 'input'}, `Not written: it didn't pass the check made before every write. ${AFTER}`],
+    [{kind: 'comment', why: 'late'}, `Not written: the run reached its time limit. ${AFTER}`],
+    [{kind: 'create', why: 'dup'}, `Not written: it was already written, or another run has it under way. ${AFTER}`],
+    [{kind: 'comment', why: 'notOpen'}, `Not written: its Linear issue is no longer open. ${AFTER}`],
+    [{kind: 'create', why: 'store'}, `Not written: pack 2 couldn't record the write on this machine, so it didn't send it. ${AFTER}`],
+    [{kind: 'create', why: 'busy'}, `Not written: another pack 2 run on this machine was writing. ${AFTER}`],
+    [{kind: 'comment', why: 'team'}, `Not written: its Linear issue is no longer in the team in your settings. ${AFTER}`],
+    [{kind: 'create', why: 'unread'}, `Not written: Linear's issues couldn't be read to check it isn't already there. ${AFTER}`],
+    [{kind: 'comment', why: 'unread'}, `Not written: Linear's comments on that issue couldn't be read to check pack 2 hasn't already commented in the last day. ${AFTER}`],
+    [{kind: 'comment', why: 'unclear'}, `Not written: more than one Linear issue links to this Sentry issue, or Linear's times for them couldn't be read. ${AFTER}`]
+  ];
+  for (const [f, want] of rows) assert.strictEqual(texts.failedText(f), want, JSON.stringify(f));
+});
+
+test('a write drafted: each reason in its own words; a possible match named with its link, or alone without one', () => {
+  const rows = [
+    [{why: 'possibleMatch'}, {possibleMatch: 'ENG-77', url: 'https://linear.app/acme-example/issue/ENG-77'}, 'Drafted: this may already be in Linear as ENG-77 https://linear.app/acme-example/issue/ENG-77.'],
+    [{why: 'possibleMatch'}, {possibleMatch: 'ENG-77', url: null}, 'Drafted: this may already be in Linear as ENG-77.'],
+    [{why: 'closedMatch'}, {match: 'ENG-42', url: 'https://linear.app/acme-example/issue/ENG-42'},
+      'Drafted: this matches the closed Linear issue ENG-42 https://linear.app/acme-example/issue/ENG-42, and Sentry hasn\'t seen it again since then.'],
+    [{why: 'closedMatch'}, {match: 'ENG-42', url: null}, 'Drafted: this matches the closed Linear issue ENG-42, and Sentry hasn\'t seen it again since then.'],
+    [{why: 'late'}, {}, 'Drafted: the run reached its time limit before this one.'],
+    [{why: 'stopped'}, {}, 'Drafted: writing stopped earlier in this run (see above).'],
+    [{why: 'storeUnread'}, {}, 'Nothing was written: pack 2 couldn\'t read its record of earlier writes on this machine, so every issue is a draft.'],
+    [{why: 'capped'}, {kind: 'create'}, 'Drafted: new issues aren\'t being written in this run (see above).'],
+    [{why: 'capped'}, {kind: 'comment'}, 'Drafted: comments aren\'t being written in this run (see above).'],
+    [{why: 'cleaningUnreachable'}, {}, 'The cleaning steps couldn\'t be reached, so nothing was written, and the drafts leave out Sentry\'s text.']
+  ];
+  for (const [d, extra, want] of rows) assert.strictEqual(texts.draftedText(d, extra), want, `${d.why} ${JSON.stringify(extra)}`);
+});
+
+test('a write that may have been made, this run\'s or an earlier one\'s; an earlier run\'s write, with its link or its id alone', () => {
+  assert.strictEqual(texts.mayText({shortId: 'ACME-API-1', kind: 'create', from: 'this'}),
+    'Linear didn\'t confirm this issue, so it may have been made. Check the team before adding it by hand.');
+  assert.strictEqual(texts.mayText({shortId: 'ACME-API-1', kind: 'comment', from: 'this'}),
+    'Linear didn\'t confirm this comment, so it may have been made. Check the team before adding it by hand.');
+  assert.strictEqual(texts.mayText({shortId: 'ACME-API-1', kind: 'create', from: 'earlier'}),
+    'An earlier run\'s issue for ACME-API-1 may have been made: Linear didn\'t confirm it. Check the team before adding it by hand.');
+  assert.strictEqual(texts.mayText({shortId: 'ACME-API-2', kind: 'comment', from: 'earlier'}),
+    'An earlier run\'s comment for ACME-API-2 may have been made: Linear didn\'t confirm it. Check the team before adding it by hand.');
+  assert.strictEqual(texts.earlierText({identifier: 'ENG-90', url: URL}), `Written by an earlier run in the last 24 hours: ENG-90 ${URL}`);
+  assert.strictEqual(texts.earlierText({identifier: 'ENG-90', url: null}), 'Written by an earlier run in the last 24 hours: ENG-90');
+  assert.strictEqual(texts.earlierText({identifier: null, url: null}), 'Written by an earlier run in the last 24 hours (Linear\'s answer gave no id for it).');
+});
+
+test('an unknown class has no words: null, never another class\'s line', () => {
+  assert.strictEqual(texts.failedText({kind: 'create', why: 'other'}), null);
+  assert.strictEqual(texts.failedText({kind: 'create', why: 'cap', cap: 'other'}), null);
+  assert.strictEqual(texts.draftedText({why: 'other'}, {}), null);
+  assert.strictEqual(texts.mayText({shortId: 'ACME-API-1', kind: 'create', from: 'other'}), null);
+});
+
+test('the summary with writes: each clause by its outcomes in order, parts of 0 left out, one outcome as its single word', () => {
+  // [category, outcome] per issue; categories: open (a Linear issue), none, closed, possible
+  const S = (rows, notChecked = 0) => texts.summaryText(rows.map(([category, outcome]) => ({category, outcome})), notChecked);
+  assert.strictEqual(S([]), 'No Sentry issue in the window.');
+  assert.strictEqual(S([['none', 'drafted']]), '1 Sentry issue in the window, most frequent first: 1 with none (an issue drafted).');
+  assert.strictEqual(S([['open', 'drafted'], ['open', 'drafted']]), '2 Sentry issues in the window, most frequent first: 2 with a Linear issue (a comment drafted).');
+  assert.strictEqual(S([['none', 'written'], ['none', 'written'], ['open', 'written'], ['closed', 'written']]),
+    '4 Sentry issues in the window, most frequent first: 1 with a Linear issue (commented); 2 with none (created); 1 matched a closed Linear issue (created).');
+  assert.strictEqual(S([['none', 'written'], ['none', 'written'], ['none', 'may'], ['none', 'failed'], ['none', 'drafted'], ['open', 'written'], ['open', 'drafted']]),
+    '7 Sentry issues in the window, most frequent first: 2 with a Linear issue (1 commented, 1 drafted); 5 with none (2 created, 1 may have been made, 1 not written, 1 drafted).');
+  assert.strictEqual(S([['none', 'may'], ['open', 'failed'], ['closed', 'drafted']]),
+    '3 Sentry issues in the window, most frequent first: 1 with a Linear issue (not written); 1 with none (may have been made); 1 matched a closed Linear issue (an issue drafted).');
+  assert.strictEqual(S([['possible', 'drafted'], ['none', 'written']], 2),
+    '4 Sentry issues in the window, most frequent first: 1 with none (created); 1 with a possible match to check (an issue drafted); 2 not checked (see coverage).');
+  assert.strictEqual(S([], 1), '1 Sentry issue in the window, most frequent first: 1 not checked (see coverage).');
+});

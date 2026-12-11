@@ -1,0 +1,11 @@
+{
+  "name": "@countinghouse/ch-access-linear",
+  "private": true,
+  "countinghouse": {
+    "role": "part",
+    "calls": [
+      "ch-step-log-clean/cleanService.clean",
+      "ch-step-redact/redactService.redact"
+    ]
+  }
+}

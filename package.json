@@ -1,0 +1,13 @@
+{
+  "name": "@countinghouse/ch-pack-sentry-to-linear",
+  "version": "0.0.0",
+  "private": true,
+  "description": "countinghouse pack: Sentry's errors into Linear issues and comments, written only through ch-access-linear's write tools.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.16"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  }
+}
