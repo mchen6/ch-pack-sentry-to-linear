@@ -245,6 +245,36 @@ test('the creates in the cap\'s window reach the cap in Linear\'s read-back: tha
   assert.deepStrictEqual(saves(s).map((c) => c.tool), ['save_comment']);
 });
 
+test('this machine\'s creates in the team reach their limit, across Sentry organizations: that create fails, later creates are drafted without a call, and a comment later in the run is still written', async () => {
+  // 60 creates this machine made in the team in the last day, each for another organization's Sentry issue
+  const seed = Array.from({length: 60}, (_, i) => ({key: `other-example/OPS-${100 + i}`, kind: 'create', at: T0 - HOUR,
+    made: {identifier: `ENG-${600 + i}`, linearId: L.uuidOf(600 + i), teamId: TEAM, url: urlOf(`ENG-${600 + i}`)}}));
+  const dir = await freshStore(seed);
+  const holders = {'ACME-API-2': holder('ACME-API-2', 41)};
+  const s = standIn(three(), linearSide({holders}));
+  const out = strip(await run(s, {dir}));
+  assert.deepStrictEqual(out.failed, [{shortId: 'ACME-API-1', kind: 'create', why: 'cap', cap: 'teamCreates'}]);
+  assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind]), [['ACME-API-2', 'comment']]);
+  assert.deepStrictEqual(out.drafted, [{shortId: 'ACME-API-3', why: 'capped'}]);
+  assert.deepStrictEqual(saves(s).map((c) => c.tool), ['save_comment']);
+  assert.deepStrictEqual(out.writtenEarlier, []);
+  assert.deepStrictEqual(out.mayHaveBeenMade, []);
+});
+
+test('another organization\'s creates from this machine, fewer than the team\'s limit, don\'t count toward this organization\'s: its creates are written', async () => {
+  // 25 creates this machine made in the team in the last day for another organization's Sentry issues: more than this
+  // organization's 20, fewer than the machine's 60
+  const seed = Array.from({length: 25}, (_, i) => ({key: `other-example/OPS-${100 + i}`, kind: 'create', at: T0 - HOUR,
+    made: {identifier: `ENG-${600 + i}`, linearId: L.uuidOf(600 + i), teamId: TEAM, url: urlOf(`ENG-${600 + i}`)}}));
+  const dir = await freshStore(seed);
+  const holders = {'ACME-API-2': holder('ACME-API-2', 41)};
+  const s = standIn(three(), linearSide({holders}));
+  const out = strip(await run(s, {dir}));
+  assert.deepStrictEqual(out.failed, []);
+  assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind]), [['ACME-API-1', 'create'], ['ACME-API-2', 'comment'], ['ACME-API-3', 'create']]);
+  assert.deepStrictEqual(out.writtenEarlier, []);
+});
+
 test('Linear\'s answer gives the issue\'s readable id outside its shape, or a link naming another issue: the write counts, with no id or no link', async () => {
   const forms = [
     [{id: 'eng-90'}, null, null],

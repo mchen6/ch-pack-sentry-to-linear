@@ -500,6 +500,7 @@
                 "cap": {
                   "enum": [
                     "creates",
+                    "teamCreates",
                     "readBack",
                     "tooMany",
                     "comments",

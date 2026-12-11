@@ -287,7 +287,7 @@ test('a limit reached: that write fails and says which limit; a limit of the tea
   // issues 1 and 3 are creates, 2 and 4 comments
   const routes = {link: {'ACME-API-2': open(2), 'ACME-API-4': open(4)}};
   const items = [1, 2, 3, 4].map((n) => sentryItem(n));
-  const cases = [['createIssue', 'creates'], ['createIssue', 'readBack'], ['createIssue', 'tooMany'], ['addComment', 'comments'], ['addComment', 'storeYoung']];
+  const cases = [['createIssue', 'creates'], ['createIssue', 'teamCreates'], ['createIssue', 'readBack'], ['createIssue', 'tooMany'], ['addComment', 'comments'], ['addComment', 'storeYoung']];
   for (const [action, cap] of cases) {
     fakes.reset();
     const first = action === 'createIssue' ? 'ACME-API-1' : 'ACME-API-2';
@@ -298,7 +298,7 @@ test('a limit reached: that write fails and says which limit; a limit of the tea
     assert.deepStrictEqual(out.failed, [{shortId: first, kind, why: 'cap', cap}], cap);
     assert.deepStrictEqual(out.drafted, [{shortId: later, why: 'capped'}], cap);
     assert.deepStrictEqual(writeCalls().filter((c) => c.action === action).map((c) => c.input.entry.shortId), [first], `${cap}: no later call of that kind`);
-    assert.strictEqual(out.written.length, 2, `${cap}: the other kind is still written`);
+    assert.deepStrictEqual(out.written.map((w) => w.shortId), action === 'createIssue' ? ['ACME-API-2', 'ACME-API-4'] : ['ACME-API-1', 'ACME-API-3'], `${cap}: the other kind is still written, before and after`);
   }
   fakes.reset();
   fakes.answers = (a, input) => (a === 'addComment' && input.entry.shortId === 'ACME-API-2' ? {written: false, why: 'cap', cap: 'oneADay', detail: 'fixed text'}
