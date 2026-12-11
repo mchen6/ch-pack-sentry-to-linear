@@ -57,7 +57,7 @@ function remoteFields(s) {
 const ITEMS = [item(1, {title: 'TypeError: cannot read properties of undefined (reading "id")', assignedTo: 'Zoë Dev'}), item(2, {title: 'Fetch failed: https://api.example.invalid/v1/orders', culprit: 'GET /api/orders'})];
 const FRAMES = {'ACME-API-1': [frame('src/app.js', 'main', 12), frame('src/orders/list.js', 'loadOrders', 40)], 'ACME-API-2': [frame('src/api.js', 'route', 7)]};
 
-test('every field the chain takes is the one Sentry answered, byte for byte', async () => {
+test('every field the chain takes is the one Sentry answered, byte for byte, a frame\'s scheme aside', async () => {
   const s = standIn(ITEMS, FRAMES);
   let taken = null;
   await readPhase(s.ctx, input, {clock: () => T0, chainForTests: async (fields) => { taken = fields; return {texts: fields.map(() => 'x'), withheld: 0, failed: false}; }});
@@ -91,6 +91,26 @@ test('a joining character inside a word before = never reaches a written field',
   const assembled = s.calls.filter((c) => c.remote === ASSEMBLE);
   assert.strictEqual(assembled.length, 1, 'assemble ran');
   for (const text of [JSON.stringify(assembled[0].args), JSON.stringify(r)]) assert.ok(!text.includes(v.slice(-12)));
+});
+
+test('a frame\'s file reaches assemble with its bundler\'s or app\'s scheme taken off before the chain; any other scheme is still removed as a link', async () => {
+  const files = ['app:///lib/db.js', 'webpack:///./src/App.js', 'file:///srv/a.js', 'APP:///Main.js', 'https://cdn.example.invalid/x.js'];
+  const frames = {'ACME-API-1': files.map((f, k) => frame(f, 'query', k + 1)), 'ACME-API-2': [frame('app:///', 'boot', 3)]};
+  let taken = null;
+  await readPhase(standIn([item(1)], frames).ctx, input, {clock: () => T0,
+    chainForTests: async (fields) => { taken = fields; return {texts: fields, withheld: 0, failed: false}; }});
+  assert.ok(taken !== null, 'the chain ran');
+  for (const f of ['lib/db.js', './src/App.js', '/srv/a.js', 'Main.js', 'https://cdn.example.invalid/x.js']) assert.ok(taken.includes(f), `the chain takes ${f}`);
+  for (const f of files.slice(0, 4)) assert.ok(!taken.includes(f), `the chain never takes ${f}`);
+  const s = standIn([item(1), item(2)], frames);
+  await readPhase(s.ctx, input, {clock: () => T0});
+  const assembled = s.calls.filter((c) => c.remote === ASSEMBLE);
+  assert.strictEqual(assembled.length, 1, 'assemble ran');
+  // recentIssues gives the frames innermost first, so in the reverse of Sentry's order
+  assert.deepStrictEqual(assembled[0].args.issues[0].frames.map((f) => f.file),
+    ['[link removed]', 'Main.js', '/srv/a.js', './src/App.js', 'lib/db.js']);
+  // a scheme alone leaves an empty file: assemble keeps no frame for it, as it does for Sentry's own text
+  assert.deepStrictEqual(assembled[0].args.issues[1].frames.map((f) => f.file), ['']);
 });
 
 test('a chain past the cutoff leaves the placeholder in every field, never the text read', async () => {
