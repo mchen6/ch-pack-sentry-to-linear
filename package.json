@@ -50,7 +50,7 @@
     "@countinghouse/ch-access-github": "github:mchen6/ch-access-github#2def9d4c929499ad8bb5f0d8a2d7742f99ba34b1",
     "@countinghouse/ch-access-linear": "github:mchen6/ch-access-linear#a80a3daf87d67b0d823c075ee6726a1c64a07c9d",
     "@countinghouse/ch-access-sentry": "github:mchen6/ch-access-sentry#70328c5835ffe4c665f684d0a7b0b12b4fe5a400",
-    "@countinghouse/ch-step-issue-report": "github:mchen6/ch-step-issue-report#d14661ca36fd75f6e3bb68f07291b1b4a7eb0c11",
+    "@countinghouse/ch-step-issue-report": "github:mchen6/ch-step-issue-report#78232ffa3377f68cdddf8347f8f845e81122916d",
     "@countinghouse/ch-step-log-clean": "github:mchen6/ch-step-log-clean#d04ea8d2c3fc65c700d5bc0978ac595ea55dcabe",
     "@countinghouse/ch-step-redact": "github:mchen6/ch-step-redact#4a34258418ce8431b5fb042a1ac2dbbe0433f9b1",
     "ajv": "^8.20.0",
