@@ -281,6 +281,24 @@ test('a comment of the scenario\'s on that issue within the day, in Linear\'s co
   assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind]), [['ACME-API-2', 'comment']]);
 });
 
+test('an issue this machine created in the last day, matched again: its comment isn\'t written and its draft stays, and the next issue\'s comment is', async () => {
+  const made = {identifier: 'ENG-41', linearId: L.uuidOf(41), teamId: TEAM, url: urlOf('ENG-41')};
+  // the create counts whichever Sentry issue it was made for: this one's, or another's
+  for (const key of [`${ORG}/ACME-API-1`, 'other-example/OPS-2']) {
+    const dir = await freshStore([{key, kind: 'create', at: T0 - HOUR, made}]);
+    const holders = {'ACME-API-1': holder('ACME-API-1', 41), 'ACME-API-2': holder('ACME-API-2', 42)};
+    const s = standIn([sentryItem(1), sentryItem(2)], linearSide({holders}));
+    const out = strip(await run(s, {dir}));
+    assert.deepStrictEqual(out.failed, [{shortId: 'ACME-API-1', kind: 'comment', why: 'cap', cap: 'afterCreate'}], key);
+    assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind]), [['ACME-API-2', 'comment']], key);
+    assert.deepStrictEqual(out.mayHaveBeenMade, [], key);
+    const issue = out.issues.find((i) => i.shortId === 'ACME-API-1');
+    assert.ok(issue != null && issue.draft != null && issue.draft.kind === 'comment', `${key}: the comment's draft is in the answer`);
+    // the earlier writes list this organization's own only
+    assert.deepStrictEqual(out.writtenEarlier.map((w) => w.identifier), key === `${ORG}/ACME-API-1` ? ['ENG-41'] : [], `${key}: the earlier writes listed`);
+  }
+});
+
 test('an earlier run\'s write that was started and never closed: it may have been made, it gets no new write, and the next issue is written', async () => {
   const dir = await freshStore([{key: `${ORG}/ACME-API-1`, kind: 'create', at: T0 - HOUR}]);
   const s = standIn([sentryItem(1), sentryItem(2)], linearSide());
