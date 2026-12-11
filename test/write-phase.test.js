@@ -69,8 +69,8 @@ async function run(s, opts) {
   for (const k of ['failed', 'drafted', 'mayHaveBeenMade', 'writtenEarlier']) out[k] = out[k].map(({text, ...e}) => e);
   return out;
 }
-const created = (input, over = {}) => ({written: true, kind: 'create', linearId: uuid(), identifier: 'ENG-90', url: urlOf('ENG-90'), teamId: input.team, ...over});
-const commented = (input, over = {}) => ({written: true, kind: 'comment', linearId: uuid(), url: urlOf('ENG-41'), teamId: input.team, ...over});
+const created = (input, over = {}) => ({written: true, kind: 'create', linearId: uuid(), identifier: 'ENG-90', url: urlOf('ENG-90'), teamId: TEAM, ...over});
+const commented = (input, over = {}) => ({written: true, kind: 'comment', linearId: uuid(), url: urlOf('ENG-41'), teamId: TEAM, ...over});
 const writeCalls = () => fakes.calls.filter((c) => c.action !== 'pending');
 const KEYS = ['drafted', 'failed', 'mayHaveBeenMade', 'written', 'writtenEarlier'];
 
@@ -101,8 +101,8 @@ test('one write at a time, most frequent first: a create, a comment, and a creat
   assert.deepStrictEqual(writeCalls().map((c) => [c.action, c.input.entry.shortId]),
     [['createIssue', 'ACME-API-1'], ['addComment', 'ACME-API-2'], ['createIssue', 'ACME-API-3']]);
   for (const c of writeCalls()) {
-    assert.deepStrictEqual(Object.keys(c.input).sort(), ['entry', 'notAfter', 'org', 'team', 'window']);
-    assert.ok(c.input.org === ORG && c.input.team === TEAM && c.input.notAfter === NOT_AFTER);
+    assert.deepStrictEqual(Object.keys(c.input).sort(), ['entry', 'notAfter', 'org', 'window'], 'no team: the write tools look it up from their own setting');
+    assert.ok(c.input.org === ORG && c.input.notAfter === NOT_AFTER);
     assert.ok(!('draft' in c.input.entry), 'the entry goes without its draft');
   }
   const seenAgain = writeCalls()[2].input.entry.linear;
@@ -134,8 +134,8 @@ test('a write refused for that issue alone: it is listed as failed with its clas
   }
 });
 
-test('the key can\'t write, or Linear\'s rate limit: that write fails and every later one is drafted without a call', async () => {
-  for (const why of ['scope', 'rate']) {
+test('the key can\'t write, Linear\'s rate limit, or the team in the settings couldn\'t be read or checked: that write fails and every later one is drafted without a call', async () => {
+  for (const why of ['scope', 'rate', 'teamUnread']) {
     fakes.reset();
     const s = standIn([sentryItem(1), sentryItem(2), sentryItem(3)]);
     fakes.answers = (action, input) => (input.entry.shortId === 'ACME-API-2' ? {written: false, why, detail: 'fixed text'} : created(input));

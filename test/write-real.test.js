@@ -140,11 +140,11 @@ test('on ch-access-linear\'s own actions: a create, a comment on the issue holdi
     ['ACME-API-2', 'comment', 'ENG-41', urlOf('ENG-41')],
     ['ACME-API-3', 'create', 'ENG-91', urlOf('ENG-91')]]);
   assert.deepStrictEqual([out.failed, out.drafted, out.mayHaveBeenMade, out.writtenEarlier], [[], [], [], []]);
-  // each write's reads, then its save, before the next write's first read
+  // each write's lookup of the team in the settings and its reads, then its save, before the next write's first call
   assert.deepStrictEqual(linearTools(s), [
-    'list_issues', 'list_issues', 'save_issue',
-    'list_issues', 'get_issue', 'list_comments', 'save_comment',
-    'list_issues', 'list_issues', 'save_issue']);
+    'get_team', 'list_issues', 'list_issues', 'save_issue',
+    'get_team', 'list_issues', 'get_issue', 'list_comments', 'save_comment',
+    'get_team', 'list_issues', 'list_issues', 'save_issue']);
 
   const later = () => T0 + HOUR;
   const s2 = standIn([sentryItem(1), sentryItem(2), sentryItem(3)], linearSide({holders}), {clock: later});
@@ -172,6 +172,19 @@ test('Linear refuses the key (403) or rate-limits it (429): that write fails, an
     assert.deepStrictEqual(out.drafted, [{shortId: 'ACME-API-3', why: 'stopped'}], why);
     assert.strictEqual(saves(s).length, 2, why);
   }
+});
+
+test('a write\'s own lookup of the team in the settings gets another team: that write fails, and every later one is drafted without a call', async () => {
+  const dir = await freshStore();
+  let n = 0;
+  // the read phase looks the team up before s.writesFrom is set; the second write's lookup answers another team
+  const s = standIn(three(), linearSide({over: (tool) => (tool === 'get_team' && s.writesFrom !== undefined && ++n === 2
+    ? L.getTeamAnswer({id: OTHER_TEAM, key: 'OPS'}) : undefined)}));
+  const out = strip(await run(s, {dir}));
+  assert.deepStrictEqual(out.written.map((w) => w.shortId), ['ACME-API-1']);
+  assert.deepStrictEqual(out.failed, [{shortId: 'ACME-API-2', kind: 'create', why: 'teamUnread'}]);
+  assert.deepStrictEqual(out.drafted, [{shortId: 'ACME-API-3', why: 'stopped'}]);
+  assert.strictEqual(saves(s).length, 1);
 });
 
 test('Linear makes the issue in another team: the write fails with that issue\'s own id and link, and the phase ends', async () => {

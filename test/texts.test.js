@@ -10,6 +10,7 @@ test('a write that failed: each class in its own words, the stop lines on the en
   const rows = [
     [{kind: 'create', why: 'scope'}, 'This Linear key can\'t create issues or comments, so this issue and the rest of the run are drafts.'],
     [{kind: 'comment', why: 'rate'}, 'Linear\'s rate limit was reached, so nothing more was written in this run; the rest are drafts.'],
+    [{kind: 'create', why: 'teamUnread'}, 'The Linear team in your settings couldn\'t be read or checked, so nothing more was written in this run; the rest are drafts.'],
     [{kind: 'create', why: 'team', identifier: 'OPS-7', url: 'https://linear.app/acme-example/issue/OPS-7/x'},
       'Linear put the new issue OPS-7 in a team other than the one in your settings: https://linear.app/acme-example/issue/OPS-7/x. Nothing more was written in this run; the rest are drafts.'],
     [{kind: 'create', why: 'team', identifier: null, url: 'https://linear.app/acme-example/issue/OPS-7/x'},

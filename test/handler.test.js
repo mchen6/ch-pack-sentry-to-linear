@@ -75,7 +75,7 @@ test('the answer is the report with what was written, failed, may have been made
   const s = standIn();
   const url = 'https://linear.app/acme-example/issue/ENG-90/fixture';
   const linearId = 'c0000000-0000-4000-8000-000000000090';
-  fakes.answers = (action, input) => ({written: true, kind: 'create', linearId, identifier: 'ENG-90', url, teamId: input.team});
+  fakes.answers = (action, input) => ({written: true, kind: 'create', linearId, identifier: 'ENG-90', url, teamId: TEAM});
   const r = await handler({projects: ['acme-api']}, s.ctx);
   assert.deepStrictEqual(r.output.written, [{shortId: 'ACME-API-1', kind: 'create', linearId, identifier: 'ENG-90', url, teamId: TEAM}]);
   for (const k of ['writtenEarlier', 'failed', 'mayHaveBeenMade', 'drafted']) assert.deepStrictEqual(r.output[k], [], k);

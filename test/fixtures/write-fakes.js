@@ -20,7 +20,7 @@ async function write(action, input, ctx) {
   const answer = fakes.answers == null ? new Error('no answer set') : await fakes.answers(action, input, ++n);
   if (answer instanceof Error) throw answer;
   if (answer != null && (answer.written === true || SENT.has(answer.why))) {
-    if (action === 'createIssue') await ctx.call('remote:linear/save_issue', {team: input.team, title: 'composed', description: 'composed'});
+    if (action === 'createIssue') await ctx.call('remote:linear/save_issue', {team: 'a1b2c3d4-0000-4000-8000-0123456789ab', title: 'composed', description: 'composed'});
     else await ctx.call('remote:linear/save_comment', {issueId: 'c0000000-0000-4000-8000-00000000ffff', body: 'composed'});
   }
   return {output: answer};
