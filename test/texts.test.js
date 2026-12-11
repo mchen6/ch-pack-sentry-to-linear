@@ -92,6 +92,6 @@ test('the summary with writes: each clause by its outcomes in order, parts of 0 
   assert.strictEqual(S([['none', 'may'], ['open', 'failed'], ['closed', 'drafted']]),
     '3 Sentry issues in the window, most frequent first: 1 with a Linear issue (not written); 1 with none (may have been made); 1 matched a closed Linear issue (an issue drafted).');
   assert.strictEqual(S([['possible', 'drafted'], ['none', 'written']], 2),
-    '4 Sentry issues in the window, most frequent first: 1 with none (created); 1 with a possible match to check (an issue drafted); 2 not checked (see coverage).');
-  assert.strictEqual(S([], 1), '1 Sentry issue in the window, most frequent first: 1 not checked (see coverage).');
+    '4 Sentry issues in the window, most frequent first: 1 with none (created); 1 with a possible match to check (an issue drafted); 2 not checked (each listed with its reason).');
+  assert.strictEqual(S([], 1), '1 Sentry issue in the window, most frequent first: 1 not checked (each listed with its reason).');
 });
