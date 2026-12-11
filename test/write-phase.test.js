@@ -308,6 +308,24 @@ test('a limit reached: that write fails and says which limit; a limit of the tea
   assert.deepStrictEqual(out.written.map((w) => w.shortId), ['ACME-API-1', 'ACME-API-3', 'ACME-API-4'], 'one comment an issue every 23 hours stops only that issue');
 });
 
+test('a comment on an issue pack 2 created in the last day stops only that issue, and its draft stays in the answer, as for one comment a day', async () => {
+  const routes = {link: {'ACME-API-2': [linearItem({id: 'ENG-42', description: linkOf('ACME-API-2')})], 'ACME-API-4': [linearItem({id: 'ENG-44', description: linkOf('ACME-API-4')})]}};
+  const items = [1, 2, 3, 4].map((n) => sentryItem(n));
+  const outs = {};
+  for (const cap of ['oneADay', 'afterCreate']) {
+    fakes.reset();
+    fakes.answers = (a, input) => (a === 'addComment' && input.entry.shortId === 'ACME-API-2' ? {written: false, why: 'cap', cap, detail: 'fixed text'}
+      : a === 'createIssue' ? created(input) : commented(input));
+    const out = await run(standIn(items, routes));
+    assert.deepStrictEqual(out.failed, [{shortId: 'ACME-API-2', kind: 'comment', why: 'cap', cap}], cap);
+    assert.deepStrictEqual(out.written.map((w) => w.shortId), ['ACME-API-1', 'ACME-API-3', 'ACME-API-4'], `${cap}: the later comment is still written`);
+    assert.deepStrictEqual(out.mayHaveBeenMade, [], `${cap}: a known refusal, not a write that may have been made`);
+    outs[cap] = out.issues.find((i) => i.shortId === 'ACME-API-2');
+  }
+  assert.strictEqual(outs.afterCreate.draft.kind, 'comment', 'the comment\'s draft is in the answer');
+  assert.deepStrictEqual(outs.afterCreate.draft, outs.oneADay.draft, 'the same draft as for one comment a day');
+});
+
 test('a limit refusal that doesn\'t say which limit, or names one of the other kind, isn\'t known: it may have been made', async () => {
   for (const [action, cap] of [['createIssue', undefined], ['createIssue', 'comments'], ['addComment', 'creates'], ['createIssue', 'other']]) {
     fakes.reset();
