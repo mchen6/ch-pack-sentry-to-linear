@@ -97,10 +97,16 @@ test('a frame\'s file reaches assemble with its bundler\'s or app\'s scheme take
   const files = ['app:///lib/db.js', 'webpack:///./src/App.js', 'file:///srv/a.js', 'APP:///Main.js', 'https://cdn.example.invalid/x.js'];
   const frames = {'ACME-API-1': files.map((f, k) => frame(f, 'query', k + 1)), 'ACME-API-2': [frame('app:///', 'boot', 3)]};
   let taken = null;
+  let takenRaw = null;
   await readPhase(standIn([item(1)], frames).ctx, input, {clock: () => T0,
-    chainForTests: async (fields) => { taken = fields; return {texts: fields, withheld: 0, failed: false}; }});
+    chainForTests: async (fields, rawFields) => { taken = fields; takenRaw = rawFields; return {texts: fields, withheld: 0, failed: false}; }});
   assert.ok(taken !== null, 'the chain ran');
   for (const f of ['lib/db.js', './src/App.js', '/srv/a.js', 'Main.js', 'https://cdn.example.invalid/x.js']) assert.ok(taken.includes(f), `the chain takes ${f}`);
+  // and, beside each cut file, the file as Sentry gave it, so the chain's guard reads the whole text
+  assert.ok(Array.isArray(takenRaw) && takenRaw.length === taken.length, 'the chain takes one raw text per field');
+  for (const [cut, given] of [['lib/db.js', files[0]], ['./src/App.js', files[1]], ['/srv/a.js', files[2]], ['Main.js', files[3]], ['https://cdn.example.invalid/x.js', files[4]]]) {
+    assert.strictEqual(takenRaw[taken.indexOf(cut)], given, `beside ${cut}, ${given}`);
+  }
   for (const f of files.slice(0, 4)) assert.ok(!taken.includes(f), `the chain never takes ${f}`);
   const s = standIn([item(1), item(2)], frames);
   await readPhase(s.ctx, input, {clock: () => T0});
@@ -125,4 +131,42 @@ test('a chain past the cutoff leaves the placeholder in every field, never the t
   assert.strictEqual(issues[1].assignedTo, null, 'a field Sentry left empty stays empty');
   // past the cutoff no search is made, so no issue's match is decided and none is sent as an issue
   assert.deepStrictEqual(s.calls.filter((c) => c.remote === ASSEMBLE)[0].args.issues, []);
+});
+
+test('a credential right after a frame\'s scheme never shows: its user part is held back with it', async () => {
+  const ALNUM = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const token = 'ghp_' + Array.from(crypto.randomBytes(36), (b) => ALNUM[b % 62]).join('');
+  const user = 'x-access-token';
+  const s = standIn([item(1)], {'ACME-API-1': [frame(['app://', user, ':', token, '@github.invalid/a.js'].join(''), 'clone', 3)]});
+  const r = await readPhase(s.ctx, input, {clock: () => T0});
+  const assembled = s.calls.filter((c) => c.remote === ASSEMBLE);
+  assert.strictEqual(assembled.length, 1, 'assemble ran');
+  assert.deepStrictEqual(assembled[0].args.issues[0].frames.map((f) => f.file), [PH]);
+  for (const text of [JSON.stringify(assembled[0].args), JSON.stringify(r)]) {
+    assert.ok(!text.includes(token.slice(-12)), 'the token never reaches the draft');
+    assert.ok(!text.includes(user), 'nor the user part before it');
+  }
+});
+
+test('each field the chain takes is a suffix of the raw text beside it, for every scheme the cut takes off; a pair that is not is refused', async () => {
+  const {cutFields} = require('../lib/read');
+  const {makeBatch} = require('../lib/batch');
+  const {partsOf} = require('../lib/parts');
+  const {plain} = require('../lib/plain');
+  for (const scheme of ['app:///', 'app://', 'webpack:///', 'webpack://', 'webpack-internal:///', 'webpack-internal://', 'native:///', 'native://', 'file:///', 'file://', 'APP:///', '']) {
+    const issues = [{title: 'Fixture error', culprit: 'app.handler', frames: [{file: `${scheme}lib/a.js`, function: 'main'}]}];
+    const {slots, fields, rawFields} = cutFields(issues);
+    assert.strictEqual(fields.length, slots.length);
+    assert.strictEqual(rawFields.length, fields.length);
+    fields.forEach((f, k) => assert.ok(rawFields[k].endsWith(f), `${scheme}: field ${k} is a suffix of its raw text`));
+    assert.strictEqual(issues[0].frames[0].file, scheme === 'file:///' ? '/lib/a.js' : 'lib/a.js', `${scheme}: the frame's file is cut in place`);
+    assert.strictEqual(rawFields[fields.indexOf(issues[0].frames[0].file)], `${scheme}lib/a.js`, `${scheme}: its raw text is the file as given`);
+  }
+  // one frame object listed twice (in one issue, and in a second): cut once, its raw text the file as given at every slot
+  const shared = {file: 'app:///app:///lib/a.js', function: 'main'};
+  const twice = cutFields([{frames: [shared, shared]}, {frames: [shared]}]);
+  assert.strictEqual(shared.file, 'app:///lib/a.js', 'a frame listed twice is cut once');
+  twice.slots.forEach(([h, k], n) => { if (k === 'file') assert.strictEqual(twice.rawFields[n], 'app:///app:///lib/a.js', `slot ${n}: the file as given`); });
+  const run = makeBatch({...partsOf(standIn([], {}).ctx, {notAfter: NOT_AFTER, clock: () => T0}), plain});
+  await assert.rejects(run(['lib/a.js'], ['lib/a.js.map']), {name: 'TypeError', message: 'run: each field is a suffix of its raw text'});
 });
