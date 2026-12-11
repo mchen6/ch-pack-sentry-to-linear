@@ -28,12 +28,14 @@ const uuid = () => `c0000000-0000-4000-8000-${String(++uuidN).padStart(12, '0')}
 const linearItem = (over = {}) => L.listItem({uuid: uuid(), id: 'ENG-41', teamId: TEAM, title: 'Something else', description: '', statusType: 'started',
   createdAt: '2026-11-20T10:00:00Z', completedAt: null, canceledAt: null, archivedAt: null, ...over});
 
-// routes: {link: {<shortId>: [items] | answer}, fallback: (query) => [items] | answer}
-function standIn(items, routes = {}, {team = {}} = {}) {
+// routes: {link: {<shortId>: [items] | answer}, fallback: (query) => [items] | answer}; frames: {<shortId>: [Sentry's frames]}
+function standIn(items, routes = {}, {team = {}, frames = {}} = {}) {
   const sentry = (tool, args) => {
     if (tool === 'find_organizations') return sentryResult({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`}], hasMore: false, nextCursor: null});
     if (tool === 'search_issues') return sentryResult({issues: items});
-    return sentryResult({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: []}});
+    const stack = frames[args.issueId];
+    return sentryResult({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}],
+      exceptions: stack ? [{type: 'Error', value: 'x', stacktrace: {frames: stack}}] : []}});
   };
   const page = (x) => (Array.isArray(x) ? L.listIssuesAnswer(x) : x);
   const linear = (tool, args) => {
@@ -114,6 +116,15 @@ test('a link search not read to its end, or a match it can\'t decide: the issue 
 test('a fallback search finds a possible match by the short id, and the issue is drafted', async () => {
   const s = standIn([sentryItem(1, {title: 'TimeoutError: upstream request exceeded deadline'})],
     {fallback: () => [linearItem({id: 'ENG-77', title: 'Checkout times out (ACME-API-1)'})]});
+  const r = await readPhase(s.ctx, input, {clock: () => T0});
+  assert.deepStrictEqual(linearOf(s, 'ACME-API-1'), {match: null, possibleMatch: 'ENG-77'});
+  assert.strictEqual(r.decisions[0].action, 'draft');
+});
+
+test('a fallback search finds a possible match by the file of a frame Sentry gave with an app scheme, and the issue is drafted', async () => {
+  const s = standIn([sentryItem(1, {title: 'QueryError: connection pool exhausted while saving order'})],
+    {fallback: () => [linearItem({id: 'ENG-77', title: 'Connection pool exhausted while saving order', description: 'Seen in db.js'})]},
+    {frames: {'ACME-API-1': [{filename: 'app:///lib/db.js', function: 'q', lineNo: 7, inApp: true}]}});
   const r = await readPhase(s.ctx, input, {clock: () => T0});
   assert.deepStrictEqual(linearOf(s, 'ACME-API-1'), {match: null, possibleMatch: 'ENG-77'});
   assert.strictEqual(r.decisions[0].action, 'draft');
