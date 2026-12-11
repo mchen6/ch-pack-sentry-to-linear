@@ -97,6 +97,11 @@ function makeStandIn({linear, sentry, clock, partsDir = path.join(__dirname, '..
 
   async function remoteCall(address, args, by) {
     const m = /^remote:([a-z]+)\/(.+)$/.exec(address);
+    if (m === null) {
+      // a violation like any other: a TypeError here would reach the code as a call that failed, and pass
+      violations.push({n: ++n, remote: null, tool: null, keys: [], why: 'not a remote tool\'s address'});
+      throw error('STAND_IN_VIOLATION', `stand-in: violation: ${address}: not a remote tool's address`);
+    }
     const remote = m[1], tool = m[2];
     const keys = args != null && typeof args === 'object' ? Object.keys(args).sort() : [];
     const entry = {n: ++n, remote, by, tool, keys, args, at: clock(), answer: undefined, threw: false};
