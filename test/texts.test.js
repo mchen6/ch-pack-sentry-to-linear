@@ -18,11 +18,11 @@ test('a write that failed: each class in its own words, the stop lines on the en
       'Linear put the new issue in a team other than the one in your settings, without giving its id or link. Nothing more was written in this run; the rest are drafts.'],
     [{kind: 'create', why: 'team', identifier: 'OPS-7', url: null},
       'Linear put the new issue OPS-7 in a team other than the one in your settings. Nothing more was written in this run; the rest are drafts.'],
-    [{kind: 'create', why: 'cap', cap: 'creates'}, 'Pack 2 has created 20 issues in this team in the last 24 hours, its limit, so the rest of the new issues are drafts.'],
+    [{kind: 'create', why: 'cap', cap: 'creates'}, 'Pack 2 has reached its limit on new issues in this team (at most 20 for each Sentry organization in any 24 hours), so the rest of the new issues are drafts.'],
     [{kind: 'create', why: 'cap', cap: 'readBack'}, 'Pack 2 couldn\'t read this team\'s recent issues to check its limit, so the rest of the new issues are drafts.'],
-    [{kind: 'create', why: 'cap', cap: 'tooMany'}, 'This team created more than 1,000 issues in the last day, more than pack 2 can check against its limit, so pack 2 only drafts new issues while that lasts.'],
-    [{kind: 'comment', why: 'cap', cap: 'comments'}, 'Pack 2 has added 50 comments in this team in the last 24 hours, its limit, so the rest of the comments are drafts.'],
-    [{kind: 'comment', why: 'cap', cap: 'storeYoung'}, 'Comments are drafts: on a machine pack 2 has run on for less than 24 hours, it can\'t yet count this team\'s comments against its daily limit.'],
+    [{kind: 'create', why: 'cap', cap: 'tooMany'}, 'This team created more than 1,000 issues in about the last day, more than pack 2 can check against its limit, so pack 2 only drafts new issues while that lasts.'],
+    [{kind: 'comment', why: 'cap', cap: 'comments'}, 'Pack 2 has reached its limit on comments in this team from this machine (at most 50 in any 24 hours), so the rest of the comments are drafts.'],
+    [{kind: 'comment', why: 'cap', cap: 'storeYoung'}, 'Comments are drafts: pack 2 started keeping its records on this machine less than 24 hours ago, so it can\'t yet count its comments in this team against its limit.'],
     [{kind: 'comment', why: 'cap', cap: 'oneADay'}, `Not written: pack 2 already commented on this Linear issue in the last day. ${AFTER}`],
     [{kind: 'create', why: 'input'}, `Not written: it didn't pass the check made before every write. ${AFTER}`],
     [{kind: 'comment', why: 'late'}, `Not written: the run reached its time limit. ${AFTER}`],
@@ -44,8 +44,8 @@ test('a write drafted: each reason in its own words; a possible match named with
     [{why: 'possibleMatch'}, {possibleMatch: 'ENG-77', url: 'https://linear.app/acme-example/issue/ENG-77'}, 'Drafted: this may already be in Linear as ENG-77 https://linear.app/acme-example/issue/ENG-77.'],
     [{why: 'possibleMatch'}, {possibleMatch: 'ENG-77', url: null}, 'Drafted: this may already be in Linear as ENG-77.'],
     [{why: 'closedMatch'}, {match: 'ENG-42', url: 'https://linear.app/acme-example/issue/ENG-42'},
-      'Drafted: this matches the closed Linear issue ENG-42 https://linear.app/acme-example/issue/ENG-42, and Sentry hasn\'t seen it again since then.'],
-    [{why: 'closedMatch'}, {match: 'ENG-42', url: null}, 'Drafted: this matches the closed Linear issue ENG-42, and Sentry hasn\'t seen it again since then.'],
+      'Drafted: this matches the closed Linear issue ENG-42 https://linear.app/acme-example/issue/ENG-42, so pack 2 doesn\'t write to it. If the error is back, reopen that issue or add to it by hand.'],
+    [{why: 'closedMatch'}, {match: 'ENG-42', url: null}, 'Drafted: this matches the closed Linear issue ENG-42, so pack 2 doesn\'t write to it. If the error is back, reopen that issue or add to it by hand.'],
     [{why: 'late'}, {}, 'Drafted: the run reached its time limit before this one.'],
     [{why: 'stopped'}, {}, 'Drafted: writing stopped earlier in this run (see above).'],
     [{why: 'storeUnread'}, {}, 'Nothing was written: pack 2 couldn\'t read its record of earlier writes on this machine, so every issue is a draft.'],
@@ -65,9 +65,9 @@ test('a write that may have been made, this run\'s or an earlier one\'s; an earl
     'An earlier run\'s issue for ACME-API-1 may have been made: Linear didn\'t confirm it. Check the team before adding it by hand.');
   assert.strictEqual(texts.mayText({shortId: 'ACME-API-2', kind: 'comment', from: 'earlier'}),
     'An earlier run\'s comment for ACME-API-2 may have been made: Linear didn\'t confirm it. Check the team before adding it by hand.');
-  assert.strictEqual(texts.earlierText({identifier: 'ENG-90', url: URL}), `Written by an earlier run in the last 24 hours: ENG-90 ${URL}`);
-  assert.strictEqual(texts.earlierText({identifier: 'ENG-90', url: null}), 'Written by an earlier run in the last 24 hours: ENG-90');
-  assert.strictEqual(texts.earlierText({identifier: null, url: null}), 'Written by an earlier run in the last 24 hours (Linear\'s answer gave no id for it).');
+  assert.strictEqual(texts.earlierText({identifier: 'ENG-90', url: URL}), `Written by an earlier run in about the last day: ENG-90 ${URL}`);
+  assert.strictEqual(texts.earlierText({identifier: 'ENG-90', url: null}), 'Written by an earlier run in about the last day: ENG-90');
+  assert.strictEqual(texts.earlierText({identifier: null, url: null}), 'Written by an earlier run in about the last day (Linear\'s answer gave no id for it).');
 });
 
 test('an unknown class has no words: null, never another class\'s line', () => {

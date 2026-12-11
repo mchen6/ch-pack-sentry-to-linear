@@ -191,7 +191,7 @@ test('past the cutoff before its turn, an issue is drafted without a call', asyn
   assert.strictEqual(writeCalls().length, 1);
 });
 
-test('earlier calls: a write that may have been made gets no new write and is listed; their made writes of the last day are listed with their links', async () => {
+test('earlier calls: a write that may have been made gets no new write and is listed; their made writes in about the last day are listed with their links', async () => {
   const s = standIn([sentryItem(1), sentryItem(2)]);
   const made = {key: `${ORG}/ACME-API-9`, kind: 'create', linearId: uuid(), teamId: TEAM, identifier: 'ENG-50', url: cutUrlOf('ENG-50'), at: T0 - 3600000};
   const noLink = {key: `${ORG}/ACME-API-8`, kind: 'comment', linearId: uuid(), teamId: TEAM, identifier: 'ENG-51', url: null, at: T0 - 7200000};
@@ -282,7 +282,7 @@ test('the cleaning steps out of reach: nothing is written, every write is drafte
   assert.deepStrictEqual(lateOut.drafted.map((d) => d.why), ['late', 'late'], 'past the cutoff, the time limit is the reason');
 });
 
-test('a limit reached: that write fails and says which limit; a limit of the team or the machine drafts later writes of the same kind without a call, one issue\'s daily comment does not', async () => {
+test('a limit reached: that write fails and says which limit; a limit of the team or the machine drafts later writes of the same kind without a call, one comment an issue every 23 hours does not', async () => {
   const open = (n) => [linearItem({id: `ENG-${40 + n}`, description: linkOf(`ACME-API-${n}`)})];
   // issues 1 and 3 are creates, 2 and 4 comments
   const routes = {link: {'ACME-API-2': open(2), 'ACME-API-4': open(4)}};
@@ -305,7 +305,7 @@ test('a limit reached: that write fails and says which limit; a limit of the tea
     : a === 'createIssue' ? created(input) : commented(input));
   const out = await run(standIn(items, routes));
   assert.deepStrictEqual(out.failed, [{shortId: 'ACME-API-2', kind: 'comment', why: 'cap', cap: 'oneADay'}]);
-  assert.deepStrictEqual(out.written.map((w) => w.shortId), ['ACME-API-1', 'ACME-API-3', 'ACME-API-4'], 'one issue\'s daily comment stops only that issue');
+  assert.deepStrictEqual(out.written.map((w) => w.shortId), ['ACME-API-1', 'ACME-API-3', 'ACME-API-4'], 'one comment an issue every 23 hours stops only that issue');
 });
 
 test('a limit refusal that doesn\'t say which limit, or names one of the other kind, isn\'t known: it may have been made', async () => {
@@ -365,12 +365,12 @@ test('every entry says what happened in its line, and the summary counts each cl
   assert.deepStrictEqual(out.written.map((w) => w.shortId), ['ACME-API-1']);
   assert.deepStrictEqual(out.failed.map((f) => [f.shortId, f.text]), [
     ['ACME-API-2', `Not written: its Linear issue is no longer open. ${AFTER}`],
-    ['ACME-API-3', 'Pack 2 has created 20 issues in this team in the last 24 hours, its limit, so the rest of the new issues are drafts.']]);
+    ['ACME-API-3', 'Pack 2 has reached its limit on new issues in this team (at most 20 for each Sentry organization in any 24 hours), so the rest of the new issues are drafts.']]);
   assert.deepStrictEqual(out.drafted.map((d) => [d.shortId, d.why, d.text]), [
     ['ACME-API-4', 'possibleMatch', 'Drafted: this may already be in Linear as ENG-77 https://linear.app/acme-example/issue/ENG-77.'],
-    ['ACME-API-5', 'closedMatch', 'Drafted: this matches the closed Linear issue ENG-43 https://linear.app/acme-example/issue/ENG-43, and Sentry hasn\'t seen it again since then.'],
+    ['ACME-API-5', 'closedMatch', 'Drafted: this matches the closed Linear issue ENG-43 https://linear.app/acme-example/issue/ENG-43, so pack 2 doesn\'t write to it. If the error is back, reopen that issue or add to it by hand.'],
     ['ACME-API-6', 'capped', 'Drafted: new issues aren\'t being written in this run (see above).']]);
-  assert.deepStrictEqual(out.writtenEarlier.map((w) => w.text), ['Written by an earlier run in the last 24 hours: ENG-60 https://linear.app/acme-example/issue/ENG-60']);
+  assert.deepStrictEqual(out.writtenEarlier.map((w) => w.text), ['Written by an earlier run in about the last day: ENG-60 https://linear.app/acme-example/issue/ENG-60']);
   assert.strictEqual(out.summary, '6 Sentry issues in the window, most frequent first: 1 with a Linear issue (not written); 2 with none (1 created, 1 drafted); '
     + '2 matched a closed Linear issue (1 not written, 1 drafted); 1 with a possible match to check (an issue drafted).');
 });
@@ -382,7 +382,7 @@ test('a possible or closed match whose link isn\'t in Linear\'s shape is named b
   fakes.answers = () => ({written: false, why: 'unknown', detail: 'fixed text'});
   const out = await runWithText(s);
   assert.deepStrictEqual(out.drafted.map((d) => d.text), ['Drafted: this may already be in Linear as ENG-77.',
-    'Drafted: this matches the closed Linear issue ENG-43, and Sentry hasn\'t seen it again since then.']);
+    'Drafted: this matches the closed Linear issue ENG-43, so pack 2 doesn\'t write to it. If the error is back, reopen that issue or add to it by hand.']);
   assert.deepStrictEqual(out.mayHaveBeenMade.map((m) => m.text), ['Linear didn\'t confirm this issue, so it may have been made. Check the team before adding it by hand.']);
 });
 
@@ -405,7 +405,7 @@ test('earlier calls are read for this org and team; a made write with no readabl
     {shortId: 'ACME-API-8', kind: 'create', linearId: noId.linearId, identifier: null, url: null, at: noId.at},
     {shortId: 'ACME-API-9', kind: 'comment', linearId: noTeam.linearId, identifier: 'ENG-52', url: noTeam.url, at: noTeam.at}]);
   assert.deepStrictEqual(out.writtenEarlier.map((w) => w.text), [
-    'Written by an earlier run in the last 24 hours (Linear\'s answer gave no id for it).',
-    `Written by an earlier run in the last 24 hours: ENG-52 ${noTeam.url}`]);
+    'Written by an earlier run in about the last day (Linear\'s answer gave no id for it).',
+    `Written by an earlier run in about the last day: ENG-52 ${noTeam.url}`]);
   assert.deepStrictEqual(out.written.map((w) => w.shortId), ['ACME-API-1']);
 });

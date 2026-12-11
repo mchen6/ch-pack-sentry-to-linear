@@ -1,7 +1,7 @@
 'use strict';
 // ch-pack-sentry-to-linear/reportService.sentry_to_linear: {projects, window?} -> the report of the org's recent
 // Sentry issues, every free-text field cleaned by the chain, with what was written to Linear, what failed, what may
-// have been made, what was drafted, and earlier calls' writes of the last day. The org is the sentryOrg setting of
+// have been made, what was drafted, and earlier calls' writes in about the last day. The org is the sentryOrg setting of
 // ch-access-sentry, never input. The handler passes readPhase no chain, so the real one always runs.
 const {readPhase} = require('../../lib/read');
 const {writePhase} = require('../../lib/write');

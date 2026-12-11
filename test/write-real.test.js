@@ -219,7 +219,7 @@ test('a write Linear\'s reads refuse for that issue alone fails with its class, 
   }
 });
 
-test('the creates of the last day reach the cap in Linear\'s read-back: that create fails, later creates are drafted without a call, and a comment is still written', async () => {
+test('the creates in the cap\'s window reach the cap in Linear\'s read-back: that create fails, later creates are drafted without a call, and a comment is still written', async () => {
   const dir = await freshStore();
   const back = Array.from({length: 20}, (_, i) => L.listItem({uuid: L.uuidOf(500 + i), id: `ENG-${500 + i}`, teamId: TEAM,
     description: linkOf(`ACME-API-${500 + i}`), createdAt: '2026-12-01T08:00:00.000Z'}));
@@ -247,7 +247,7 @@ test('Linear\'s answer gives the issue\'s readable id outside its shape, or a li
   }
 });
 
-test('a store less than a day old: no comment is written and later comments are drafted without a call; creates are still written', async () => {
+test('a store less than 24 hours old: no comment is written and later comments are drafted without a call; creates are still written', async () => {
   const dir = await freshStore([], {young: true});
   const holders = {'ACME-API-2': holder('ACME-API-2', 41), 'ACME-API-4': holder('ACME-API-4', 42)};
   const s = standIn([1, 2, 3, 4].map((n) => sentryItem(n)), linearSide({holders}));
