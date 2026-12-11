@@ -27,3 +27,11 @@ test('batch.js requires only its pinned partner', () => {
   assert.deepStrictEqual([...text.matchAll(/require\(([^)]*)\)/g)].map((m) => m[1]), ["'./sentry-link'"]);
   assert.ok(!/require\(/.test(fs.readFileSync(path.join(ROOT, 'lib/sentry-link.js'), 'utf8')), 'sentry-link.js requires nothing');
 });
+
+test('the copies are the installed ch-access-linear\'s, byte for byte', () => {
+  const part = path.join(ROOT, 'node_modules', '@countinghouse', 'ch-access-linear');
+  for (const file of ['lib/batch.js', 'lib/sentry-link.js']) {
+    assert.ok(fs.readFileSync(path.join(ROOT, file)).equals(fs.readFileSync(path.join(part, file))),
+      `${file} differs from the installed ch-access-linear's: copy it, and move its pin with it`);
+  }
+});
