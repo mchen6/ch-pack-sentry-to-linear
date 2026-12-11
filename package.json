@@ -7,6 +7,20 @@
   "engines": {
     "node": ">=22.16"
   },
+  "countinghouse": {
+    "role": "scenario",
+    "calls": [
+      "ch-access-sentry/sentryService.recentIssues",
+      "ch-access-linear/linearService.team",
+      "ch-access-linear/linearService.search",
+      "ch-access-linear/linearService.pending",
+      "ch-step-log-clean/cleanService.clean",
+      "ch-step-redact/redactService.redact",
+      "ch-step-issue-report/issueReportService.assemble",
+      "ch-access-linear/linearService.createIssue",
+      "ch-access-linear/linearService.addComment"
+    ]
+  },
   "scripts": {
     "test": "node --test \"test/*.test.js\""
   }
