@@ -20,6 +20,7 @@ test('a write that failed: each class in its own words, the stop lines on the en
     [{kind: 'create', why: 'team', identifier: 'OPS-7', url: null},
       'Linear put the new issue OPS-7 in a team other than the one in your settings. Nothing more was written in this run; the rest are drafts.'],
     [{kind: 'create', why: 'cap', cap: 'creates'}, 'Pack 2 has reached its limit on new issues in this team (at most 20 for each Sentry organization in any 24 hours), so the rest of the new issues are drafts.'],
+    [{kind: 'create', why: 'cap', cap: 'teamCreates'}, 'Pack 2 has reached its limit on new issues in this team from this machine (at most 60 in any 24 hours, across all Sentry organizations), so the rest of the new issues are drafts.'],
     [{kind: 'create', why: 'cap', cap: 'readBack'}, 'Pack 2 couldn\'t read this team\'s recent issues to check its limit, so the rest of the new issues are drafts.'],
     [{kind: 'create', why: 'cap', cap: 'tooMany'}, 'This team created more than 1,000 issues in about the last day, more than pack 2 can check against its limit, so pack 2 only drafts new issues while that lasts.'],
     [{kind: 'comment', why: 'cap', cap: 'comments'}, 'Pack 2 has reached its limit on comments in this team from this machine (at most 50 in any 24 hours), so the rest of the comments are drafts.'],
