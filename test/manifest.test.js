@@ -11,7 +11,15 @@ test('the package is a scenario and declares exactly the parts lib calls, each o
   assert.ok(ch != null && typeof ch === 'object', 'package.json has no countinghouse field');
   assert.strictEqual(ch.role, 'scenario');
   assert.ok(Array.isArray(ch.calls), 'countinghouse.calls is not a list');
-  const used = [require('../lib/read').ADDRESS, require('../lib/write').ADDRESS, require('../lib/parts').PARTS].flatMap(Object.values);
+  const used = [require('../lib/read').ADDRESS, require('../lib/write').ADDRESS, require('../lib/parts').PARTS, {fileCommits: require('../lib/github').FILE_COMMITS}].flatMap(Object.values);
   assert.strictEqual(new Set(ch.calls).size, ch.calls.length, 'countinghouse.calls names an address twice');
   assert.deepStrictEqual([...ch.calls].sort(), [...new Set(used)].sort());
+});
+
+// GitHub is the one optional part: without its credential the scenario still loads and runs, and the start line says
+// what is left out.
+test('the GitHub part is optional, and what is left out without it is said', () => {
+  const ch = pkg.countinghouse;
+  assert.deepStrictEqual(ch.optionalCalls, [require('../lib/github').FILE_COMMITS]);
+  assert.deepStrictEqual(ch.optionalWithout, {'ch-access-github': 'no commit is checked on GitHub'});
 });

@@ -96,3 +96,21 @@ test('the summary with writes: each clause by its outcomes in order, parts of 0 
     '4 Sentry issues in the window, most frequent first: 1 with none (created); 1 with a possible match to check (an issue drafted); 2 not checked (each listed with its reason).');
   assert.strictEqual(S([], 1), '1 Sentry issue in the window, most frequent first: 1 not checked (each listed with its reason).');
 });
+
+// The run-wide GitHub lines are issue-report's own words: its summary of entries in each state ends with them.
+test('the run-wide GitHub lines are issue-report\'s, said once after the counts, then the repository given and not used', () => {
+  const {assemble} = require('@countinghouse/ch-step-issue-report/lib/issue-report');
+  const summaryOf = (github) => assemble({org: 'acme-example', window: {from: '2026-11-24T12:00:00Z', to: '2026-12-01T12:00:00Z'},
+    coverage: {deadlineHit: false}, issues: [1, 2].map((n) => ({shortId: `ACME-API-${n}`, level: 'error', count: 1, users: 1,
+      firstSeen: '2026-11-30T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', title: 't', culprit: null, linear: {match: null, possibleMatch: null},
+      frames: [], github}))}).output.summary;
+  assert.ok(summaryOf({state: 'off'}).endsWith(` ${texts.NO_TOKEN}`));
+  assert.ok(summaryOf({state: 'noRepo', why: 'unreadable'}).endsWith(` ${texts.UNREADABLE_SETTING}`));
+  const off = [{github: {state: 'off'}}, {github: {state: 'off'}}];
+  assert.deepStrictEqual(texts.githubRunLines(off, {givenUnused: true}), [texts.NO_TOKEN, texts.GIVEN_UNUSED]);
+  assert.deepStrictEqual(texts.githubRunLines([{github: {state: 'noRepo', why: 'unset'}}], {}), []);
+  // an unreadable setting is said from the GitHub step's answer, with no entry too
+  assert.deepStrictEqual(texts.githubRunLines([], {unreadable: true}), [texts.UNREADABLE_SETTING]);
+  const s = texts.summaryText([{category: 'none', outcome: 'written'}], 0, [texts.GIVEN_UNUSED]);
+  assert.strictEqual(s, `1 Sentry issue in the window, most frequent first: 1 with none (created). ${texts.GIVEN_UNUSED}`);
+});

@@ -84,3 +84,24 @@ test('a commit\'s author login: GitHub\'s login grammar, an enterprise suffix an
     assert.strictEqual(loginOk(v), false, JSON.stringify(v));
   }
 });
+
+test('the setting\'s declaration: its length bound is the parser\'s, and its description\'s example is read', () => {
+  const declared = require('../package.json').countinghouse.settings.githubRepos;
+  assert.strictEqual(declared.maxLength, MAX_LENGTH);
+  const example = /: (.+)\. Separate entries with/.exec(declared.description);
+  assert.ok(example != null, 'the description gives an example');
+  const r = parseRepos(example[1]);
+  assert.strictEqual(r.state, 'ok');
+  assert.deepStrictEqual(entriesOf(r), {'acme-api': {repo: 'acme-example/api', prefix: null}, web: {repo: 'acme-example/web', prefix: 'src'}});
+});
+
+test('the githubRepo input\'s bound is the longest value repoAndFolder takes', () => {
+  const {repoAndFolder} = require('../lib/repo-setting');
+  const longest = `${'o'.repeat(39)}/${'r'.repeat(100)}:${'f'.repeat(500)}`;
+  assert.ok(repoAndFolder(longest) !== null, 'the longest repository and folder are taken');
+  assert.strictEqual(repoAndFolder(`${longest}f`), null);
+  const input = require('../schema.json');
+  const bound = JSON.stringify(input).match(/"githubRepo":\{[^}]*"maxLength":(\d+)/);
+  assert.ok(bound !== null, 'schema.json gives githubRepo a maxLength');
+  assert.strictEqual(Number(bound[1]), longest.length);
+});
