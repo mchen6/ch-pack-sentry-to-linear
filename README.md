@@ -1,0 +1,30 @@
+# @countinghouse/ch-pack-sentry-to-linear
+
+Scenario module of the ch-packs family: reads a Sentry organization's unresolved errors through ch-access-sentry, matches each against Linear through ch-access-linear, and writes a new issue or a comment in Linear for each, where it can, one at a time, only through ch-access-linear's write tools and within their limits. Every free-text field Sentry gives is cleaned by ch-step-log-clean and ch-step-redact before it is shown or written; a field that can't be cleaned safely is withheld. Anything it doesn't write is listed in the answer with the reason; a new issue or comment it held back is returned as a draft for the person to copy.
+
+## What it does
+
+One tool, `sentry_to_linear`.
+
+Reads the unresolved Sentry issues seen in the last 1 to 30 days (7 if not given) in 1 to 3 projects of the organization the sentryOrg setting names, at most 10 a run in all, most frequent first. It matches each to Linear in the team the linearTeam setting names, and writes to Linear for each: a comment on an open matched issue, else a new issue. A possible match or a match to a closed Linear issue (except a completed one Sentry has seen again since, which gets a new issue naming it) is drafted, not written; a write a limit or the run's time limit stops is not written, and its draft is in the answer. The answer is the report of the issues, the summary, and five lists, each entry with a line saying what happened: written, written by an earlier run in about the last day, failed (and why), may have been made (to check in Linear before adding it by hand), and drafted (and why). Input it can't take is refused with INPUT_REJECTED, naming what was wrong.
+
+## Limits
+
+- Pack 2 reads sentry.io organizations in the US region; an EU-region or self-hosted Sentry is not supported.
+- Pack 2 only reads from Sentry.
+- The narrowest Linear key pack 2 can use can also update issues; pack 2 itself only creates issues and adds comments.
+- It handles at most 10 Sentry issues a run, most frequent first.
+- Pack 2 creates at most 20 new issues a team for each Sentry organization in any 24 hours, and adds at most one comment an issue every 23 hours (so a daily run comments once a day) and, from each machine, at most 50 comments a team in any 24 hours. For its first 24 hours of keeping records on a machine, such as a fresh CI runner, it drafts comments instead of adding them; new issues are still created.
+- A pack 2 run can take up to about 37 seconds, so it needs a request time limit of 60 seconds, ch-local's default. With a lower limit, a run can be cut off before it answers; countinghouse started on its own defaults to 30 seconds, so raise it there. The next run within a day lists what the cut-off run wrote or may have written.
+
+## Development
+
+```
+npm ci
+npm test
+npm run validate   # packs the module and runs countinghouse-validate on the tarball
+```
+
+## License
+
+Apache-2.0.
