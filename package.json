@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@countinghouse/ch-access-github": "github:mchen6/ch-access-github#2def9d4c929499ad8bb5f0d8a2d7742f99ba34b1",
-    "@countinghouse/ch-access-linear": "github:mchen6/ch-access-linear#a3319b748fd6e0b8fd1a6acab73843ecece75ec6",
+    "@countinghouse/ch-access-linear": "github:mchen6/ch-access-linear#285c11101f373c1acf8bdb9e898317ca1857cdb6",
     "@countinghouse/ch-access-sentry": "github:mchen6/ch-access-sentry#b56b6e59688458509fa682b6d58ad1ae8c660ea8",
     "@countinghouse/ch-step-issue-report": "github:mchen6/ch-step-issue-report#6c5f106e0e7d2828c3b0ffdebb3f5094108cada4",
     "@countinghouse/ch-step-log-clean": "github:mchen6/ch-step-log-clean#d04ea8d2c3fc65c700d5bc0978ac595ea55dcabe",
