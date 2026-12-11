@@ -79,7 +79,7 @@ test('the path asked: the folder, then the frame\'s text with its scheme and a l
   assert.strictEqual(pathOf('src', 'x'.repeat(509)), null);
 });
 
-test('each file\'s newest commit before the issue was first seen, in the year before; the file is the frame\'s own text', async () => {
+test('each file\'s newest commit at or before when the issue was first seen, in the year up to then; the file is the frame\'s own text', async () => {
   const frames = [{file: 'app:///lib/db.js'}, {file: './lib/pool.js'}, {file: 'lib/none.js'}];
   const {ctx, log} = ctxOf((a) => ({commits: a.path === 'lib/none.js' ? [] : [commit(a.path === 'lib/db.js' ? 1 : 2), commit(3)], more: false}));
   const r = await run(ctx, [issue(1, {frames, firstSeen: '2026-11-30T10:00:00.123456Z'})], {settingValue: 'acme-api=acme-example/api'});
@@ -90,6 +90,15 @@ test('each file\'s newest commit before the issue was first seen, in the year be
   assert.deepStrictEqual(log.map((a) => [a.repo, a.path, a.since, a.until]), ['lib/db.js', 'lib/pool.js', 'lib/none.js']
     .map((p) => ['acme-example/api', p, '2025-11-30T10:00:00.123Z', '2026-11-30T10:00:00.123Z']));
   assert.deepStrictEqual(r.lines, {off: false, unreadable: false, givenUnused: false});
+});
+
+test('a commit at the time the issue was first seen is taken; one a second later is an answer outside the window', async () => {
+  const at = (date) => ctxOf(() => ({commits: [{...commit(1), date}], more: false})).ctx;
+  const ok = await run(at('2026-11-30T10:00:00Z'), [issue(1)], {settingValue: 'acme-api=acme-example/api'});
+  assert.deepStrictEqual(ok.states, [{state: 'ok', repo: 'acme-example/api', source: 'setting', givenNotUsed: false,
+    files: [{file: 'lib/db.js', sha: SHA(1), date: '2026-11-30T10:00:00Z', by: 'jdoe'}]}]);
+  const late = await run(at('2026-11-30T10:00:01Z'), [issue(1)], {settingValue: 'acme-api=acme-example/api'});
+  assert.deepStrictEqual(late.states, [{state: 'unread', repo: 'acme-example/api', source: 'setting', givenNotUsed: false}]);
 });
 
 test('a repository given for the run names no author; one with no commit for any file has no history', async () => {
