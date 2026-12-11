@@ -8,6 +8,10 @@ One tool, `sentry_to_linear`.
 
 Reads the unresolved Sentry issues seen in the last 1 to 30 days (7 if not given) in 1 to 3 projects of the organization the sentryOrg setting names, at most 10 a run in all, most frequent first. It matches each to Linear in the team the linearTeam setting names, and writes to Linear for each: a comment on an open matched issue, else a new issue. A possible match or a match to a closed Linear issue (except a completed one Sentry has seen again since, which gets a new issue naming it) is drafted, not written; a write a limit or the run's time limit stops is not written, and its draft is in the answer. The answer is the report of the issues, the summary, and five lists, each entry with a line saying what happened: written, written by an earlier run in about the last day, failed (and why), may have been made (to check in Linear before adding it by hand), and drafted (and why). Input it can't take is refused with INPUT_REJECTED, naming what was wrong.
 
+## Setup
+
+Pack 2 calls ch-access-sentry and ch-access-linear: their READMEs say which key each needs and how narrow it can be. Name the organization in the sentryOrg setting and the team in linearTeam.
+
 ## Limits
 
 - Pack 2 reads sentry.io organizations in the US region; an EU-region or self-hosted Sentry is not supported.
