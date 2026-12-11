@@ -25,6 +25,7 @@ test('a write that failed: each class in its own words, the stop lines on the en
     [{kind: 'comment', why: 'cap', cap: 'comments'}, 'Pack 2 has reached its limit on comments in this team from this machine (at most 50 in any 24 hours), so the rest of the comments are drafts.'],
     [{kind: 'comment', why: 'cap', cap: 'storeYoung'}, 'Comments are drafts: pack 2 started keeping its records on this machine less than 24 hours ago, so it can\'t yet count its comments in this team against its limit.'],
     [{kind: 'comment', why: 'cap', cap: 'oneADay'}, `Not written: pack 2 already commented on this Linear issue in the last day. ${AFTER}`],
+    [{kind: 'comment', why: 'cap', cap: 'afterCreate'}, `Not written: pack 2 created this Linear issue in the last day, so it adds no comment to it yet. ${AFTER}`],
     [{kind: 'create', why: 'input'}, `Not written: it didn't pass the check made before every write. ${AFTER}`],
     [{kind: 'comment', why: 'late'}, `Not written: the run reached its time limit. ${AFTER}`],
     [{kind: 'create', why: 'dup'}, `Not written: it was already written, or another run has it under way. ${AFTER}`],
