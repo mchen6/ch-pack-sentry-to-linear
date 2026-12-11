@@ -15,7 +15,7 @@ const DEFAULT_DAYS = 7;
 const BUDGET_MS = 37000; // the run's cutoff, from its start
 
 module.exports = async (input, ctx) => {
-  const invalid = (message) => ctx.error('INPUT_REJECTED', message);
+  const invalid = (message) => ctx.error('INPUT_REJECTED', message, null, {kind: 'caller'}); // the caller's input, the caller's error
   if (input == null || typeof input !== 'object' || Array.isArray(input) || !Object.keys(input).every((k) => INPUT.includes(k))) {
     throw invalid(`the only inputs are ${INPUT.join(' and ')}`);
   }

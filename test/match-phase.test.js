@@ -155,20 +155,20 @@ test('a fallback search not read to its end, or past the cutoff: the issue is no
   assertUndecided(late, 'ACME-API-1');
 });
 
-test('Linear answering without the team refuses the run before any search, with the not-returned text; nothing is assembled', async () => {
+test('Linear answering without the team refuses the run before any search, as the module\'s error with the not-returned text; nothing is assembled', async () => {
   const {TEAM_NOT_RETURNED} = require('../lib/read');
   for (const team of [{key: 'OTHER'}, {id: undefined}, {id: 'not-a-uuid'}, {isError: true, content: [{type: 'text', text: 'no'}]}]) {
     const s = standIn([sentryItem(1)], {}, {team});
-    await assert.rejects(readPhase(s.ctx, input, {clock: () => T0}), (e) => e.code === 'LINEAR_TEAM_NOT_RETURNED' && e.message === `LINEAR_TEAM_NOT_RETURNED: ${TEAM_NOT_RETURNED}`, JSON.stringify(team));
+    await assert.rejects(readPhase(s.ctx, input, {clock: () => T0}), (e) => e.code === 'LINEAR_TEAM_NOT_RETURNED' && e.message === `LINEAR_TEAM_NOT_RETURNED: ${TEAM_NOT_RETURNED}` && e.kind === 'module', JSON.stringify(team));
     assert.strictEqual(searches(s).length, 0);
     assert.strictEqual(s.calls.filter((c) => c.remote === ASSEMBLE).length, 0);
   }
 });
 
-test('Linear not answering the team lookup refuses the run with the unreached text, never the not-returned one', async () => {
+test('Linear not answering the team lookup refuses the run as the module\'s error, with the unreached text, never the not-returned one', async () => {
   const {LINEAR_UNREACHED} = require('../lib/read');
   const s = standIn([sentryItem(1)], {}, {team: new Error('transport')});
-  await assert.rejects(readPhase(s.ctx, input, {clock: () => T0}), (e) => e.code === 'LINEAR_UNREACHED' && e.message === `LINEAR_UNREACHED: ${LINEAR_UNREACHED}`);
+  await assert.rejects(readPhase(s.ctx, input, {clock: () => T0}), (e) => e.code === 'LINEAR_UNREACHED' && e.message === `LINEAR_UNREACHED: ${LINEAR_UNREACHED}` && e.kind === 'module');
   assert.strictEqual(searches(s).length, 0);
   assert.strictEqual(s.calls.filter((c) => c.remote === ASSEMBLE).length, 0);
 });

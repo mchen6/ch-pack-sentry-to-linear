@@ -48,11 +48,11 @@ test('the handler runs the real chain: round 0 is redact alone on the text Sentr
   assert.ok(r.output != null && typeof r.output.summary === 'string' && r.output.coverage.issuesListed === 1, 'the answer is assemble\'s report');
 });
 
-test('input outside its keys or shapes is refused before any call', async () => {
+test('input outside its keys or shapes is refused as the caller\'s error, before any call', async () => {
   for (const bad of [{projects: ['acme-api'], chain: () => null}, {projects: ['acme-api'], window: 0}, {projects: ['acme-api'], window: 31},
     {projects: ['acme-api'], window: 1.5}, {projects: []}, {projects: 'acme-api'}, {}, null, [], 'x']) {
     const s = standIn();
-    await assert.rejects(handler(bad, s.ctx), (e) => e.code === 'INPUT_REJECTED', JSON.stringify(bad));
+    await assert.rejects(handler(bad, s.ctx), (e) => e.code === 'INPUT_REJECTED' && e.kind === 'caller', JSON.stringify(bad));
     assert.strictEqual(s.calls.length, 0);
   }
 });
