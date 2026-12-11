@@ -6,6 +6,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const {makeStandIn} = require('../testing/stand-in');
 const fakes = require('./fixtures/write-fakes');
+const {checked} = require('./fixtures/answer-schema');
 const sentryClock = require('@countinghouse/ch-access-sentry/lib/clock');
 const clock = require('../lib/clock');
 
@@ -29,7 +30,12 @@ const L = require('../testing/linear-answers');
 const linear = (tool) => (tool === 'get_team' ? L.getTeamAnswer() : tool === 'save_issue' ? L.saveIssueAnswer() : L.listIssuesAnswer([]));
 const standIn = () => makeStandIn({sentry, linear, clock: () => T0, partsDir: path.join(__dirname, 'fixtures', 'parts'),
   settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}}});
-const handler = (...a) => require('../handlers/reportService/sentry_to_linear')(...a);
+// every answer the handler gives is checked against the action's output schema
+const handler = async (...a) => {
+  const r = await require('../handlers/reportService/sentry_to_linear')(...a);
+  checked(r.output);
+  return r;
+};
 
 test.before(() => { sentryClock.now = () => T0; clock.now = () => T0; });
 test.after(() => { sentryClock.now = () => Date.now(); clock.now = () => Date.now(); fakes.reset(); });

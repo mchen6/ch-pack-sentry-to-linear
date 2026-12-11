@@ -1,0 +1,26 @@
+{
+  "device": {
+    "friendlyName": "ch-pack-sentry-to-linear",
+    "manufacturer": "ch-packs",
+    "modelDescription": "Scenario module of the ch-packs family: reads a Sentry organization's unresolved errors through ch-access-sentry, matches each against Linear through ch-access-linear, and writes a new issue or a comment in Linear for each, where it can, one at a time, only through ch-access-linear's write tools and within their limits. Every free-text field Sentry gives is cleaned by ch-step-log-clean and ch-step-redact before it is shown or written; a field that can't be cleaned safely is withheld. Anything it doesn't write is listed in the answer with the reason; a new issue or comment it held back is returned as a draft for the person to copy.",
+    "serviceList": {
+      "urn:ch-packs:serviceID:reportService": {
+        "actionList": [
+          {
+            "name": "sentry_to_linear",
+            "description": "Reads the unresolved Sentry issues seen in the last 1 to 30 days (7 if not given) in 1 to 3 projects of the organization the sentryOrg setting names, at most 10 a run in all, most frequent first. It matches each to Linear in the team the linearTeam setting names, and writes to Linear for each: a comment on an open matched issue, else a new issue. A possible match or a match to a closed Linear issue (except a completed one Sentry has seen again since, which gets a new issue naming it) is drafted, not written; a write a limit or the run's time limit stops is not written, and its draft is in the answer. The answer is the report of the issues, the summary, and five lists, each entry with a line saying what happened: written, written by an earlier run in about the last day, failed (and why), may have been made (to check in Linear before adding it by hand), and drafted (and why). Input it can't take is refused with INPUT_REJECTED, naming what was wrong.",
+            "input": {
+              "schema": "/reportService/sentry_to_linear/input"
+            },
+            "output": {
+              "schema": "/reportService/sentry_to_linear/output"
+            },
+            "fault": {
+              "schema": "/fault/reportService/sentry_to_linear/fault"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

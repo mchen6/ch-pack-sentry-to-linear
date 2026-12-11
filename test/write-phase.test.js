@@ -9,6 +9,7 @@ const path = require('node:path');
 const {makeStandIn} = require('../testing/stand-in');
 const sentryClock = require('@countinghouse/ch-access-sentry/lib/clock');
 const fakes = require('./fixtures/write-fakes');
+const {checked} = require('./fixtures/answer-schema');
 
 const PARTS_DIR = path.join(__dirname, 'fixtures', 'parts');
 const ORG = 'acme-example';
@@ -60,7 +61,7 @@ async function runWithText(s, {clock = () => T0, chainForTests} = {}) {
   const {readPhase} = require('../lib/read');
   const {writePhase} = require('../lib/write');
   const r = await readPhase(s.ctx, input, {clock, chainForTests});
-  return writePhase(s.ctx, r, {notAfter: NOT_AFTER, clock});
+  return checked(await writePhase(s.ctx, r, {notAfter: NOT_AFTER, clock}));
 }
 // the answer's lists without each entry's line (the rows below pin the outcomes; the line has its own row)
 async function run(s, opts) {

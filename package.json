@@ -32,6 +32,7 @@
     "validate": "node scripts/validate.js"
   },
   "devDependencies": {
+    "ajv": "^8.20.0",
     "countinghouse": "github:mchen6/countinghouse#2c715bd457d8531409310dc6059c520dcf8a1656"
   }
 }

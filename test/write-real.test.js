@@ -10,6 +10,7 @@ const path = require('node:path');
 const {makeStandIn} = require('../testing/stand-in');
 const sentryClock = require('@countinghouse/ch-access-sentry/lib/clock');
 const fakes = require('./fixtures/write-fakes');
+const {checked} = require('./fixtures/answer-schema');
 const L = require('../testing/linear-answers');
 
 const LIB = '@countinghouse/ch-access-linear/lib/';
@@ -108,7 +109,7 @@ async function run(s, {dir, clock = () => T0}) {
   const {writePhase} = require('../lib/write');
   const r = await readPhase(s.ctx, input, {clock});
   s.writesFrom = s.calls.length;
-  return writePhase(s.ctx, r, {notAfter: NOT_AFTER, clock});
+  return checked(await writePhase(s.ctx, r, {notAfter: NOT_AFTER, clock}));
 }
 const strip = (out) => {
   for (const k of ['written', 'failed', 'drafted', 'mayHaveBeenMade', 'writtenEarlier']) out[k] = out[k].map(({text, ...e}) => e);
