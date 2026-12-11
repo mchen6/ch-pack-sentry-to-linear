@@ -56,7 +56,8 @@ test('the handler runs the real chain: round 0 is redact alone on the text Sentr
 
 test('input outside its keys or shapes is refused as the caller\'s error, before any call', async () => {
   for (const bad of [{projects: ['acme-api'], chain: () => null}, {projects: ['acme-api'], window: 0}, {projects: ['acme-api'], window: 31},
-    {projects: ['acme-api'], window: 1.5}, {projects: []}, {projects: 'acme-api'}, {}, null, [], 'x']) {
+    {projects: ['acme-api'], window: 1.5}, {projects: []}, {projects: 'acme-api'}, {}, null, [], 'x',
+    ...['acme-example', 'acme-example/api:', 'acme-example/api:/src', 'acme-example/api:src/../x', 'acme-example/api:src ', 7].map((githubRepo) => ({projects: ['acme-api'], githubRepo}))]) {
     const s = standIn();
     await assert.rejects(handler(bad, s.ctx), (e) => e.code === 'INPUT_REJECTED' && e.kind === 'caller', JSON.stringify(bad));
     assert.strictEqual(s.calls.length, 0);
@@ -81,4 +82,83 @@ test('the answer is the report with what was written, failed, may have been made
   for (const k of ['writtenEarlier', 'failed', 'mayHaveBeenMade', 'drafted']) assert.deepStrictEqual(r.output[k], [], k);
   assert.strictEqual(r.output.issues.length, 1, 'the report is in the answer');
   assert.strictEqual(fakes.calls.filter((c) => c.action === 'createIssue')[0].input.notAfter, T0 + 37000, 'the run\'s cutoff');
+});
+
+// Each issue's Sentry project, as ch-access-sentry gives it, picks its repository from the githubRepos setting; the
+// path asked is the frame's file with its scheme taken off. (No GitHub part stands in here: the call fails, and the
+// issue's history is unread.)
+test('each issue\'s Sentry project picks its repository from the githubRepos setting, and its frame\'s file is asked', async () => {
+  const frames = [{filename: 'app:///lib/db.js', function: 'q', lineNo: 7, inApp: true}];
+  const withFrames = (tool, args) => (tool === 'get_issue_details'
+    ? result({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{type: 'Error', value: 'x', stacktrace: {frames}}]}})
+    : sentry(tool, args));
+  const s = makeStandIn({sentry: withFrames, linear, clock: () => T0, partsDir: path.join(__dirname, 'fixtures', 'parts'),
+    settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}, scenario: {githubRepos: 'acme-api=acme-example/api:src'}}});
+  const r = await handler({projects: ['acme-api']}, s.ctx);
+  const asked = s.calls.filter((c) => c.remote === 'ch-access-github/githubService.fileCommits');
+  assert.deepStrictEqual(asked.map((c) => [c.args.repo, c.args.path]), [['acme-example/api', 'src/lib/db.js']]);
+  assert.deepStrictEqual(r.output.issues[0].github, {state: 'unread', repo: 'acme-example/api', source: 'setting', givenNotUsed: false});
+});
+
+// The GitHub step stops at its own cutoff, the run's less the writes' reserve: a call it is still waiting for there
+// leaves its issue unread, and the writes run in the time kept for them.
+test('a GitHub call not answered by the step\'s cutoff: the issue is unread, and the writes still run', async () => {
+  const {FILE_COMMITS, RESERVE_MS} = require('../lib/github');
+  const until = clock.until;
+  let reach;
+  clock.until = (t) => ({reached: new Promise((r) => { reach = () => { clock.now = () => t; r(); }; }), cancel: () => {}});
+  try {
+    const frames = [{filename: 'lib/db.js', function: 'q', lineNo: 7, inApp: true}];
+    const withFrames = (tool, args) => (tool === 'get_issue_details'
+      ? result({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{type: 'Error', value: 'x', stacktrace: {frames}}]}})
+      : sentry(tool, args));
+    const s = makeStandIn({sentry: withFrames, linear, clock: () => T0, partsDir: path.join(__dirname, 'fixtures', 'parts'),
+      settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}, scenario: {githubRepos: 'acme-api=acme-example/api'}}});
+    let asked = 0;
+    const ctx = Object.create(s.ctx, {call: {value: (address, args) => {
+      if (address !== FILE_COMMITS) return s.ctx.call(address, args);
+      asked++;
+      reach();
+      return new Promise(() => {});
+    }}});
+    fakes.answers = () => ({written: true, kind: 'create', linearId: 'c0000000-0000-4000-8000-000000000090',
+      identifier: 'ENG-90', url: 'https://linear.app/acme-example/issue/ENG-90/fixture', teamId: TEAM});
+    const r = await handler({projects: ['acme-api']}, ctx);
+    assert.strictEqual(asked, 1);
+    assert.strictEqual(clock.now(), T0 + 37000 - RESERVE_MS);
+    assert.strictEqual(r.output.issues[0].github.state, 'unread');
+    assert.deepStrictEqual(r.output.written.map((w) => w.shortId), ['ACME-API-1']);
+  } finally {
+    clock.until = until;
+    clock.now = () => T0;
+  }
+});
+
+// A file whose name only plain()'s mark rule changed goes through the real chain, is asked by its own name, and its
+// commit is listed for the file as the draft shows it.
+test('a frame file only plain()\'s mark rule changed is asked by its own name, and its commit is listed, not named', async () => {
+  const {FILE_COMMITS} = require('../lib/github');
+  const frames = [{filename: 'lib/__init__.py', function: 'load', lineNo: 3, inApp: true}];
+  const withFrames = (tool, args) => (tool === 'get_issue_details'
+    ? result({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{type: 'Error', value: 'x', stacktrace: {frames}}]}})
+    : sentry(tool, args));
+  const s = makeStandIn({sentry: withFrames, linear, clock: () => T0, partsDir: path.join(__dirname, 'fixtures', 'parts'),
+    settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}, scenario: {githubRepos: 'acme-api=acme-example/api'}}});
+  const asked = [];
+  const sha = 'a'.repeat(40);
+  const ctx = Object.create(s.ctx, {call: {value: async (address, args) => {
+    if (address !== FILE_COMMITS) return s.ctx.call(address, args);
+    asked.push(args.path);
+    return {output: {commits: [{sha, date: '2026-11-20T10:00:00Z', authorLogin: 'jdoe'}], more: false}};
+  }}});
+  const r = await handler({projects: ['acme-api']}, ctx);
+  assert.deepStrictEqual(asked, ['lib/__init__.py']);
+  const g = r.output.issues[0].github;
+  assert.strictEqual(g.state, 'ok');
+  assert.deepStrictEqual(g.files.map((f) => [f.file, f.sha, f.named]), [['lib/init.py', sha, false]]);
+  // the name as Sentry gave it is nowhere in the answer, the entry's frames, its draft and its commit line included
+  assert.ok(!JSON.stringify(r.output).includes('__init__'), 'the answer holds the file\'s own name');
+  assert.deepStrictEqual(r.output.issues[0].frames.map((f) => f.file), ['lib/init.py']);
+  assert.ok(JSON.stringify(r.output.issues[0].draft).includes('lib/init.py'), 'the draft shows the frame as the chain left it');
+  assert.ok(JSON.stringify(r.output.issues[0].draft).includes('changed a file in the stack trace shown, on'), 'the commit line doesn\'t name the file');
 });

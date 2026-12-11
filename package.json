@@ -18,8 +18,23 @@
       "ch-step-redact/redactService.redact",
       "ch-step-issue-report/issueReportService.assemble",
       "ch-access-linear/linearService.createIssue",
-      "ch-access-linear/linearService.addComment"
-    ]
+      "ch-access-linear/linearService.addComment",
+      "ch-access-github/githubService.fileCommits"
+    ],
+    "optionalCalls": [
+      "ch-access-github/githubService.fileCommits"
+    ],
+    "optionalWithout": {
+      "ch-access-github": "no commit is checked on GitHub"
+    },
+    "settings": {
+      "githubRepos": {
+        "type": "string",
+        "maxLength": 1024,
+        "title": "GitHub repository of each Sentry project",
+        "description": "For each Sentry project, the GitHub repository its code is in, and if the paths in its stack traces don't start at the repository's top, the folder they start from: acme-api=acme-example/api; web=acme-example/web:src. Separate entries with \";\". If any entry is malformed, the whole setting is unused until it is fixed, and the run says so."
+      }
+    }
   },
   "files": [
     "api.json",
@@ -33,9 +48,9 @@
   },
   "devDependencies": {
     "@countinghouse/ch-access-github": "github:mchen6/ch-access-github#2def9d4c929499ad8bb5f0d8a2d7742f99ba34b1",
-    "@countinghouse/ch-access-linear": "github:mchen6/ch-access-linear#902cac1bb0b0a2051c34b9acb43792884201c35f",
-    "@countinghouse/ch-access-sentry": "github:mchen6/ch-access-sentry#b56b6e59688458509fa682b6d58ad1ae8c660ea8",
-    "@countinghouse/ch-step-issue-report": "github:mchen6/ch-step-issue-report#6c5f106e0e7d2828c3b0ffdebb3f5094108cada4",
+    "@countinghouse/ch-access-linear": "github:mchen6/ch-access-linear#a80a3daf87d67b0d823c075ee6726a1c64a07c9d",
+    "@countinghouse/ch-access-sentry": "github:mchen6/ch-access-sentry#a651ff708427e070a4f82edbdca21eca470671ab",
+    "@countinghouse/ch-step-issue-report": "github:mchen6/ch-step-issue-report#99a1a2a16af58c4a3a681ddaa832f3846a621a62",
     "@countinghouse/ch-step-log-clean": "github:mchen6/ch-step-log-clean#d04ea8d2c3fc65c700d5bc0978ac595ea55dcabe",
     "@countinghouse/ch-step-redact": "github:mchen6/ch-step-redact#4a34258418ce8431b5fb042a1ac2dbbe0433f9b1",
     "ajv": "^8.20.0",
