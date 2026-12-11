@@ -138,17 +138,20 @@ function build(home, {omit = []} = {}) {
 // one runtime start, over stdio, with each part's settings in --moduleSettings; rt.run(args) answers the scenario's
 // MCP result
 // (omit: parts left out of the runtime; edit(packs): a change to the packed copies before the start; file: the
-// settings in a settings file instead, {<package>: {<setting>: value}}, through --settingsFile)
-async function start(home, standIns, {credentials = Object.keys(REMOTES), omit, edit, file} = {}) {
+// settings in a settings file instead, {<package>: {<setting>: value}}, through --settingsFile; settings: more settings, in
+// the same shape, added to either)
+async function start(home, standIns, {credentials = Object.keys(REMOTES), omit, edit, file, settings = {}} = {}) {
   const {packs, sc, parts} = build(home, {omit});
   if (edit) edit(packs);
   const allowance = path.join(home, 'remote-credentials.json');
   writeJson(allowance, Object.fromEntries(Object.values(REMOTES).map((r) => [r.origin, [r.env]])));
   const settingsFile = path.join(home, file != null ? 'settings.json' : 'module-settings.json');
+  // (each package's settings merged one by one: a package named in both keeps the settings of each)
+  const merged = (base) => Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(settings)])].map((pkg) => [pkg, {...base[pkg], ...settings[pkg]}]));
   if (file != null) {
-    writeJson(settingsFile, {version: 1, values: Object.fromEntries(Object.entries(file).flatMap(([pkg, v]) => Object.entries(v).map(([k, x]) => [`module.${pkg}.${k}`, x])))});
+    writeJson(settingsFile, {version: 1, values: Object.fromEntries(Object.entries(merged(file)).flatMap(([pkg, v]) => Object.entries(v).map(([k, x]) => [`module.${pkg}.${k}`, x])))});
   } else {
-    writeJson(settingsFile, {'@countinghouse/ch-access-sentry': {sentryOrg: ORG}, '@countinghouse/ch-access-linear': {linearTeam: 'ENG'}});
+    writeJson(settingsFile, merged({'@countinghouse/ch-access-sentry': {sentryOrg: ORG}, '@countinghouse/ch-access-linear': {linearTeam: 'ENG'}}));
   }
   const env = {...process.env, COUNTINGHOUSE_ACCEPTANCE: '1'};
   for (const r of Object.values(REMOTES)) delete env[r.env];
@@ -653,4 +656,47 @@ test('a required setting unset, under a settings file: the call is refused befor
   // the runtime's own count: one call, refused, and no call from it to a part or a remote
   const u = (await rt.call('countinghouse_usage_report', {})).structuredContent;
   assert.deepStrictEqual([u.totals.calls, u.totals.serverCalls, u.profile.errors.calls], [1, 0, {SETTING_REQUIRED: 1}]);
+}));
+
+// GitHub is the scenario's one optional part: with a repository set for the project and no GitHub key, the runtime
+// loads the part with its remote off, no call reaches GitHub's server, and the scenario reads the refusal as no key: it
+// writes as before and says once that no commit was checked
+test('no GitHub key, with a repository set: no commit is checked, the run says so once, and the issue is still written', {timeout: 300000}, () => own({
+  credentials: ['sentry', 'linear'],
+  settings: {[PKG.name]: {githubRepos: `${PROJECT}=${ORG}/api`}}
+}, async (rt, standIns, home) => {
+  const {ordered, noErrors} = callsOf(standIns);
+  setStore(home, aged());
+  const NEW = 'ACME-API-9';
+  standIns.sentry.route = async (tool, args) => {
+    if (tool === 'find_organizations') return SENTRY.orgs();
+    if (tool === 'search_issues') return SENTRY.search([SENTRY.item(NEW, {title: 'TypeError: boom 9'})]);
+    return SENTRY.details(args.issueId);
+  };
+  standIns.linear.route = async (tool, args) => {
+    if (tool === 'get_team') return A.getTeamAnswer();
+    if (tool === 'list_issues') return A.listIssuesAnswer([]);
+    if (tool === 'save_issue') return A.saveIssueAnswer({id: 'ENG-9', uuid: A.uuidOf(9), title: args.title, description: args.description,
+      url: 'https://linear.app/acme-example/issue/ENG-9/sentry-acme-api-9-typeerror-boom-9'});
+    throw new Error(`no ${tool} call is expected`);
+  };
+  const r = await rt.run({projects: [PROJECT]});
+  assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
+  const out = r.structuredContent;
+  // the issue is written as before
+  assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind, w.identifier]), [[NEW, 'create', 'ENG-9']]);
+  for (const k of ['failed', 'mayHaveBeenMade', 'drafted']) assert.deepStrictEqual(out[k], [], k);
+  // GitHub is off for the run: said once, at the end of the summary, and nothing about commits on the issue
+  const line = 'No commit was checked in this run (no GitHub token).';
+  assert.ok(out.summary.endsWith(` ${line}`), out.summary);
+  assert.strictEqual(JSON.stringify(out).split(line).length - 1, 1, 'the line is said once');
+  assert.deepStrictEqual(out.issues.map((i) => i.github), [{state: 'off'}]);
+  const sent = standIns.linear.calls.find((c) => c.tool === 'save_issue').args.description;
+  assert.ok(!/commit/i.test(sent) && !/commit/i.test(out.issues[0].draft.body), sent);
+  // no GitHub call reaches its server; Sentry and Linear as for any new issue
+  assert.deepStrictEqual(standIns.github.calls, []);
+  ordered('sentry', [['find_organizations', ORG], ['search_issues', `is:unresolved project:${PROJECT} lastSeen:-7d`], ['get_issue_details', NEW]]);
+  ordered('linear', [['get_team', 'ENG'], ['list_issues', linkOf(NEW)], ['list_issues', `${NEW} TypeError`],
+    ['get_team', 'ENG'], ['list_issues', linkOf(NEW)], ['list_issues', 'createdAt'], ['save_issue', null]]);
+  noErrors();
 }));
