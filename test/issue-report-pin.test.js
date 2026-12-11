@@ -22,8 +22,8 @@ test('the issue-report part loaded is the pinned one: its assemble, plain(), ent
 });
 
 // lib/issue-report.js is the installed part's own file, copied byte for byte: the scenario takes a frame's scheme off
-// (sourcePath), and picks the files and the year before it reads on GitHub (commitFiles, yearBefore), by the rules
-// assemble uses.
+// (sourcePath), and picks the files and the year up to firstSeen it reads on GitHub (commitFiles, yearBefore), by the
+// rules assemble uses.
 test('lib/issue-report.js is the issue-report part\'s own file, byte for byte', () => {
   const ours = fs.readFileSync(path.join(__dirname, '..', 'lib', 'issue-report.js'));
   assert.ok(ours.equals(fs.readFileSync(path.join(PART, 'lib', 'issue-report.js'))),
