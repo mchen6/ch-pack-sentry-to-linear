@@ -21,7 +21,17 @@
       "ch-access-linear/linearService.addComment"
     ]
   },
+  "files": [
+    "api.json",
+    "schema.json",
+    "handlers/",
+    "lib/"
+  ],
   "scripts": {
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "validate": "node scripts/validate.js"
+  },
+  "devDependencies": {
+    "countinghouse": "github:mchen6/countinghouse#2c715bd457d8531409310dc6059c520dcf8a1656"
   }
 }
