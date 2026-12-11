@@ -7,3 +7,4 @@ lib/parts.js text eol=lf
 testing/stand-in.js text eol=lf
 testing/linear-answers.js text eol=lf
 lib/linear-link.js text eol=lf
+lib/issue-report.js text eol=lf
