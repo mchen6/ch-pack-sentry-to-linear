@@ -48,6 +48,8 @@ const mappedUrl = (name) => `https://${name}-live.invalid${new URL(REMOTES[name]
 
 function build(home, originMap) {
   const packs = path.join(home, 'packs');
+  // (made anew at each start: a file or a part an earlier copy held and this one doesn't is gone)
+  fs.rmSync(packs, {recursive: true, force: true});
   const sc = copyPacked(REPO, path.join(packs, PKG.name.split('/').pop()));
   const parts = PARTS.map((part) => {
     const dir = copyPacked(path.join(SCOPE, part), path.join(packs, part));
