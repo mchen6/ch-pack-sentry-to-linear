@@ -2,8 +2,9 @@
 // Fault injection on the stand-in: what pack 2 does when a remote or a part fails, through the installed parts and
 // ch-access-linear's own createIssue, addComment and pending on a store in a fresh directory per row. A row changes
 // one answer, or makes one part call fail; Linear's side is the same as write-real's.
-// Not here yet: a write the remote never answers (the stand-in has no call timeout of the runtime's to end it), and a
-// guard reference call cut by a size limit or a timeout (the runtime's, not the stand-in's).
+// A write the remote never answers is ended by the stand-in's call timeout, as the runtime's ends it. Not here: a
+// guard reference call cut by the runtime's output bound (the global bound cuts the Sentry read, which carries the
+// same text, first; any failure of a reference call fails the run closed, below).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -88,8 +89,8 @@ function linearSide({holders = {}, made = []} = {}) {
 // REMOTE_UNREACHABLE
 const unreachable = () => Object.assign(new Error('The remote MCP server could not be reached'), {code: 'REMOTE_UNREACHABLE'});
 // `sentryFails`: the Sentry tool that fails as a transport failure
-// `frames`: the frames of every issue's latest event (none by default)
-function standIn(items, linear, {sentryFails = null, frames = []} = {}) {
+// `frames`: the frames of every issue's latest event (none by default); `limits`: the stand-in's, as the runtime's
+function standIn(items, linear, {sentryFails = null, frames = [], limits = {}} = {}) {
   const sentry = (tool, args) => {
     if (tool === sentryFails) return unreachable();
     if (tool === 'find_organizations') return sentryResult({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`}], hasMore: false, nextCursor: null});
@@ -97,7 +98,7 @@ function standIn(items, linear, {sentryFails = null, frames = []} = {}) {
     return sentryResult({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}],
       exceptions: frames.length === 0 ? [] : [{stacktrace: {frames}}]}});
   };
-  return makeStandIn({sentry, linear, clock, partsDir: PARTS_DIR,
+  return makeStandIn({sentry, linear, clock, partsDir: PARTS_DIR, limits,
     settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}}});
 }
 // One run on store `dir`. `partFails(address, k)`: true makes the k-th read-phase call of that part address reject
@@ -189,6 +190,22 @@ test('a write made whose answer is lost: it may have been made; the next run lis
   assert.deepStrictEqual(ids(r2.mayHaveBeenMade), ['ACME-API-1']);
   assert.strictEqual(saves(second).length, 0);
   assert.strictEqual(made.length, 1, 'no second issue');
+});
+
+// (the call timeout is real time, as the runtime's: a short one, so the row ends quickly)
+test('a write Linear never answers: the call times out, it may have been made, and the rest are drafted without a call', async () => {
+  const made = [];
+  const live = linearSide({made});
+  const s = standIn([sentryItem(1), sentryItem(2)], (tool, args) => (tool === 'save_issue' ? new Promise(() => {}) : live(tool, args)),
+    {limits: {remoteTimeoutMs: 200}});
+  const {out} = await run(s, await freshStore());
+  assert.deepStrictEqual(ids(out.mayHaveBeenMade), ['ACME-API-1']);
+  assert.deepStrictEqual(out.written, []);
+  assert.deepStrictEqual(out.drafted.map((e) => [e.shortId, e.why]), [['ACME-API-2', 'stopped']]);
+  // the one save was asked once and ended by the timeout; nothing is asked of Linear after it
+  const at = s.calls.findIndex((c) => c.tool === 'save_issue');
+  assert.deepStrictEqual(s.calls.filter((c) => c.tool === 'save_issue').map((c) => c.answer && c.answer.code), ['REMOTE_TIMEOUT']);
+  assert.deepStrictEqual(s.calls.slice(at + 1).filter((c) => c.remote === 'linear'), []);
 });
 
 // (the store's lock waits on real time, as shippedDeps builds it, up to its WAIT_MS: on an idle store the two runs take
