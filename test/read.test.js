@@ -66,7 +66,7 @@ test('every field the chain takes is the one Sentry answered, byte for byte, a f
   assert.strictEqual(taken.length, 11);
 });
 
-test('assemble takes the chain\'s output for every free-text field, and nothing unchained', async () => {
+test('assemble takes the chain\'s output for every free-text field, and nothing unchained; an assignee the chain changed is left out', async () => {
   const s = standIn(ITEMS, FRAMES);
   const chained = (k) => `chained ${k}`;
   await readPhase(s.ctx, input, {clock: () => T0, chainForTests: async (fields) => ({texts: fields.map((_, k) => chained(k)), withheld: 0, failed: false})});
@@ -77,7 +77,9 @@ test('assemble takes the chain\'s output for every free-text field, and nothing 
     for (const k of ['title', 'culprit', 'assignedTo']) if (i[k] != null) sent.push(i[k]);
     for (const f of i.frames) sent.push(f.file, f.function);
   }
-  assert.deepStrictEqual(sent, Array.from({length: 11}, (_, k) => chained(k)));
+  // (field 2 is the first issue's assignee)
+  assert.deepStrictEqual(sent, Array.from({length: 11}, (_, k) => chained(k)).filter((_, k) => k !== 2));
+  assert.deepStrictEqual(calls[0].args.issues.map((i) => i.assignedTo), [null, null]);
   // the rest is recentIssues' own: shape-checked values, never chained
   assert.deepStrictEqual(calls[0].args.issues.map((i) => [i.shortId, i.link, i.count, i.level]),
     [['ACME-API-1', `https://${ORG}.sentry.io/issues/ACME-API-1`, 3, 'error'], ['ACME-API-2', `https://${ORG}.sentry.io/issues/ACME-API-2`, 3, 'error']]);
@@ -169,4 +171,49 @@ test('each field the chain takes is a suffix of the raw text beside it, for ever
   twice.slots.forEach(([h, k], n) => { if (k === 'file') assert.strictEqual(twice.rawFields[n], 'app:///app:///lib/a.js', `slot ${n}: the file as given`); });
   const run = makeBatch({...partsOf(standIn([], {}).ctx, {notAfter: NOT_AFTER, clock: () => T0}), plain});
   await assert.rejects(run(['lib/a.js'], ['lib/a.js.map']), {name: 'TypeError', message: 'run: each field is a suffix of its raw text'});
+});
+
+test('a GitHub call that never answers leaves the other issues\' failed jobs named: the names are cleaned in time kept for it, before the write phase\'s', async () => {
+  const {LIST_RUNS, FAILED_JOBS} = require('../lib/ci');
+  const {FILE_COMMITS, RESERVE_MS} = require('../lib/github');
+  const SHA = [1, 2].map((n) => String(n).repeat(40));
+  const s = standIn([item(1), item(2)], {});
+  let now = T0;
+  const ctx = Object.create(s.ctx, {settings: {value: {...s.ctx.settings, githubRepos: 'acme-api=acme-example/api'}}, call: {value: async (address, args) => {
+    if (address === FILE_COMMITS) return {output: {commits: [], more: false}};
+    if (address === LIST_RUNS) return {output: {runs: SHA.map((commit, k) => ({runId: String(k + 1), conclusion: 'failure', commit}))}};
+    if (address === FAILED_JOBS) return args.runId === '1' ? {output: {jobs: [{name: 'build'}]}} : new Promise(() => {});
+    const r = await s.ctx.call(address, args);
+    if (address !== 'ch-access-sentry/sentryService.recentIssues') return r;
+    return {...r, output: {...r.output, issues: r.output.issues.map((i, k) => ({...i, releaseCommit: SHA[k]}))}};
+  }}});
+  // (the cutoff comes once everything that answers has: the clock then stands at it)
+  const timer = (at) => {
+    let id;
+    return {reached: new Promise((resolve) => { id = setTimeout(() => { now = Math.max(now, at); resolve(); }, 50); }), cancel: () => clearTimeout(id)};
+  };
+  const {report} = await readPhase(ctx, input, {clock: () => now, timer});
+  assert.deepStrictEqual(report.issues.map((i) => [i.ci.state, i.ci.jobs]), [['failed', ['build']], ['unread', undefined]]);
+  assert.ok(now < NOT_AFTER - RESERVE_MS, 'the write phase\'s time is left whole');
+});
+
+test('a part that fails on the failed jobs\' names is not called again for them: no name is listed', async () => {
+  const {LIST_RUNS, FAILED_JOBS} = require('../lib/ci');
+  const {FILE_COMMITS} = require('../lib/github');
+  const SHA = '1'.repeat(40);
+  const s = standIn([item(1)], {});
+  let refused = 0;
+  const ctx = Object.create(s.ctx, {settings: {value: {...s.ctx.settings, githubRepos: 'acme-api=acme-example/api'}}, call: {value: async (address, args) => {
+    if (address === FILE_COMMITS) return {output: {commits: [], more: false}};
+    if (address === LIST_RUNS) return {output: {runs: [{runId: '1', conclusion: 'failure', commit: SHA}]}};
+    if (address === FAILED_JOBS) return {output: {jobs: Array.from({length: 500}, (_, i) => ({name: `job-${i}`}))}};
+    // (the first batch of names fails; a later one would be cleaned)
+    if (JSON.stringify(args).includes('job-') && refused++ === 0) throw new Error('late');
+    const r = await s.ctx.call(address, args);
+    if (address !== 'ch-access-sentry/sentryService.recentIssues') return r;
+    return {...r, output: {...r.output, issues: r.output.issues.map((i) => ({...i, releaseCommit: SHA}))}};
+  }}});
+  const {report} = await readPhase(ctx, input, {clock: () => T0});
+  const {state, jobs, more} = report.issues[0].ci;
+  assert.deepStrictEqual([refused, state, jobs, more], [1, 'failed', [], 0]);
 });

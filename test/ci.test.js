@@ -4,7 +4,8 @@
 // noRepo, and the repository.
 const test = require('node:test');
 const assert = require('node:assert');
-const {ciPhase, releaseCommit, LIST_RUNS, FAILED_JOBS, RUN_COMMITS, FAILED_RUNS_READ} = require('../lib/ci');
+const {ciPhase, releaseCommit, LIST_RUNS, FAILED_JOBS, RUN_COMMITS, FAILED_RUNS_READ, CLEAN_MS, NAMES_CLEANED} = require('../lib/ci');
+const {PH} = require('../lib/batch');
 const {RESERVE_MS} = require('../lib/github');
 const {CI_RUNS_LISTED} = require('../lib/issue-report');
 
@@ -47,8 +48,8 @@ function timerOf() {
   return t;
 }
 const run = (ctx, issues, githubs, {commit = () => COMMIT, notAfter = T0 + 37000, clock = () => T0, timer = timerOf().timer,
-  settingValue = `acme-api=${REPO}`} = {}) =>
-  ciPhase(ctx, issues, githubs, {projects: [...new Set(issues.map((i) => i.project))], settingValue, given: null, notAfter, clock, timer, releaseCommit: commit});
+  settingValue = `acme-api=${REPO}`, clean = async (names) => names} = {}) =>
+  ciPhase(ctx, issues, githubs, {projects: [...new Set(issues.map((i) => i.project))], settingValue, given: null, notAfter, clock, timer, clean, releaseCommit: commit});
 const one = async (rows, {github = noHistory, ...opts} = {}) => {
   const c = ctxOf(rows);
   const {states: [state], off} = await run(c.ctx, [issue(1)], [github], opts);
@@ -68,7 +69,7 @@ test('the release\'s commit is recentIssues\' releaseCommit: 40 lower-case hex, 
 test('through ciPhase, by default: an issue\'s releaseCommit is its commit; a value not read gives unread with no commit', async () => {
   const c = ctxOf({runs: () => ({runs: [runOf('success')]})});
   const {states} = await ciPhase(c.ctx, [issue(1, {releaseCommit: COMMIT}), issue(2, {releaseCommit: null}), issue(3, {releaseCommit: 'abc1234'})], [noHistory, noHistory, noHistory],
-    {projects: ['acme-api'], settingValue: `acme-api=${REPO}`, given: null, notAfter: T0 + 37000, clock: () => T0, timer: timerOf().timer});
+    {projects: ['acme-api'], settingValue: `acme-api=${REPO}`, given: null, notAfter: T0 + 37000, clock: () => T0, timer: timerOf().timer, clean: async (names) => names});
   assert.deepStrictEqual(states, [{state: 'passed', repo: REPO, commit: COMMIT}, {state: 'noCommit'}, {state: 'unread', repo: REPO, commit: null}]);
 });
 
@@ -256,7 +257,7 @@ test('the repository is the GitHub part\'s, or with no file to check the project
 
 test('at or past the GitHub part\'s cutoff no call starts; a call not answered by it is unread, and a later answer changes nothing', async () => {
   const at = T0 + 37000;
-  const past = await one({runs: () => ({runs: [runOf('success')]})}, {notAfter: at, clock: () => at - RESERVE_MS});
+  const past = await one({runs: () => ({runs: [runOf('success')]})}, {notAfter: at, clock: () => at - RESERVE_MS - CLEAN_MS});
   assert.deepStrictEqual(past.state, {state: 'unread', repo: REPO, commit: COMMIT});
   assert.strictEqual(past.log.length, 0);
   const t = timerOf();
@@ -264,7 +265,7 @@ test('at or past the GitHub part\'s cutoff no call starts; a call not answered b
   const c = ctxOf({runs: () => new Promise((r) => { answer = r; })});
   const pending = run(c.ctx, [issue(1)], [noHistory], {timer: t.timer});
   await new Promise((r) => setImmediate(r));
-  assert.strictEqual(t.at, at - RESERVE_MS);
+  assert.strictEqual(t.at, at - RESERVE_MS - CLEAN_MS);
   t.fire();
   const {states: [state]} = await pending;
   answer({runs: [runOf('success')]});
@@ -311,4 +312,68 @@ test('another refusal of listRuns is no run-wide off: that issue is unread', asy
   const {state, off} = await one({runs: () => refusal('REMOTE_FAILED')});
   assert.deepStrictEqual(state, {state: 'unread', repo: REPO, commit: COMMIT});
   assert.strictEqual(off, false);
+});
+
+test('every failed job\'s name is cleaned whole, in one batch for the run, before names are compared or cut', async () => {
+  const long = 'n'.repeat(140);
+  const runs = [runOf('failure'), runOf('failure', SHA('b'))];
+  const byRun = {[runs[0].runId]: [job('deploy one'), job('deploy two'), job(long), job('build'), job('lint')], [runs[1].runId]: [job('build'), job('e2e')]};
+  const c = ctxOf({runs: () => ({runs}), jobs: ({runId}) => jobsOf(byRun[runId])});
+  const asked = [];
+  const clean = async (names) => { asked.push(names.slice()); return names.map((n) => n.replace(/^deploy .*/, 'deploy <secret>').replace(long, 'long')); };
+  const {states} = await run(c.ctx, [issue(1), issue(2)], [noHistory, noHistory], {clean, commit: (i) => (i.shortId === 'ACME-API-1' ? COMMIT : SHA('b'))});
+  assert.deepStrictEqual(asked.map((a) => a.slice().sort()), [['build', 'deploy one', 'deploy two', 'e2e', 'lint', long]], 'one batch, each name once and whole');
+  // two names masked to one text count as one, in the list and in how many more
+  assert.deepStrictEqual(states, [{state: 'failed', repo: REPO, commit: COMMIT, jobs: ['deploy <secret>', 'long', 'build'], more: 1, runsFailed: 1},
+    {state: 'failed', repo: REPO, commit: SHA('b'), jobs: ['build', 'e2e'], more: 0, runsFailed: 1}]);
+});
+
+test('a name the cleaning withholds is not listed; a batch that fails, or answers outside its shape, lists none; never a name as GitHub gave it', async () => {
+  const rows = {runs: () => ({runs: [runOf('failure')]}), jobs: () => jobsOf([job('build'), job('lint')])};
+  const failed = (jobs) => ({state: 'failed', repo: REPO, commit: COMMIT, jobs, more: 0, runsFailed: 1});
+  assert.deepStrictEqual((await one(rows, {clean: async () => [PH, 'lint']})).state, failed(['lint']));
+  for (const clean of [async () => [PH, PH], async () => { throw new Error('late'); }, () => { throw new Error('at once'); }, async () => ['build'], async () => null, async () => ['build', 7]]) {
+    assert.deepStrictEqual((await one(rows, {clean})).state, failed([]));
+  }
+  // no failed job: no cleaning call
+  let calls = 0;
+  await one({runs: () => ({runs: [runOf('success')]})}, {clean: async (n) => { calls++; return n; }});
+  assert.strictEqual(calls, 0);
+  await assert.rejects(one(rows, {clean: null}), TypeError, 'no cleaning given: refused, never uncleaned');
+});
+
+test('a name left out is counted among the further ones when the line lists as many as it can', async () => {
+  const rows = (names) => ({runs: () => ({runs: [runOf('failure')]}), jobs: () => jobsOf(names.map((n) => job(n)))});
+  const clean = async (names) => names.map((n) => (n.startsWith('withheld') ? PH : n === 'emptied' ? '' : n));
+  const {state} = await one(rows(['a', 'withheld 1', 'b', 'c', 'withheld 2', 'emptied', 'd']), {clean});
+  assert.deepStrictEqual([state.jobs, state.more], [['a', 'b', 'c'], 4]);
+  // (the line can say "and n more" only after three names)
+  const few = await one(rows(['a', 'withheld 1', 'b']), {clean});
+  assert.deepStrictEqual([few.state.jobs, few.state.more], [['a', 'b'], 0]);
+});
+
+test('at most NAMES_CLEANED names an issue are cleaned, so one issue with very many failed jobs doesn\'t take the time of the others\' names; the rest are counted', async () => {
+  const many = Array.from({length: 1000}, (_, i) => job(`test ${i}`));
+  const runs = [runOf('failure'), runOf('failure', SHA('b'))];
+  const c = ctxOf({runs: () => ({runs}), jobs: ({runId}) => jobsOf(runId === runs[0].runId ? many : [job('build')])});
+  let asked = null;
+  const clean = async (names) => { asked = names.length; return names; };
+  const {states} = await run(c.ctx, [issue(1), issue(2)], [noHistory, noHistory], {clean, commit: (i) => (i.shortId === 'ACME-API-1' ? COMMIT : SHA('b'))});
+  assert.ok(NAMES_CLEANED <= 200);
+  assert.strictEqual(asked, NAMES_CLEANED + 1);
+  assert.deepStrictEqual(states.map((s) => [s.jobs, s.more]), [[['test 0', 'test 1', 'test 2'], 997], [['build'], 0]]);
+});
+
+test('an issue whose first names come down to fewer than the line lists has its next ones cleaned too; the names already cleaned stay when a later batch fails', async () => {
+  const names = [...Array.from({length: 450}, (_, i) => `deploy ${i}`), 'build', 'lint', 'e2e', 'docs'];
+  const rows = {runs: () => ({runs: [runOf('failure')]}), jobs: () => jobsOf(names.map((n) => job(n)))};
+  const masked = (list) => list.map((n) => (n.startsWith('deploy') ? 'deploy <secret>' : n));
+  const sizes = [];
+  const {state} = await one(rows, {clean: async (list) => { sizes.push(list.length); return masked(list); }});
+  assert.deepStrictEqual(sizes, [NAMES_CLEANED, NAMES_CLEANED, names.length - 2 * NAMES_CLEANED]);
+  assert.deepStrictEqual([state.jobs, state.more], [['deploy <secret>', 'build', 'lint'], 2]);
+  // a name an earlier batch withheld stays withheld, and a failed batch is the last
+  let calls = 0;
+  const late = await one(rows, {clean: async (list) => { calls++; if (calls === 2) throw new Error('late'); return masked(list); }});
+  assert.deepStrictEqual([calls, late.state.jobs, late.state.more], [2, ['deploy <secret>'], 0]);
 });

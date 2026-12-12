@@ -771,7 +771,7 @@ test('no GitHub key allowed for its calls, with a repository set: no commit is c
   for (const body of [sent, out.issues[0].draft.body]) {
     const lines = body.split('\n');
     assert.strictEqual(lines.filter((l) => l === issueLine).length, 1, body);
-    assert.ok(!lines.some((l) => /could be checked|looked up|possible cause|\bCI\b/.test(l)), body);
+    assert.ok(!lines.some((l) => /could be checked|looked up|The last commit|\bCI\b/.test(l)), body);
   }
   // no GitHub call reaches its server
   assert.deepStrictEqual(standIns.github.calls, []);
