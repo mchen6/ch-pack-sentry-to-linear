@@ -36,7 +36,7 @@ test('an issue with its project passes assemble, and its entry has no project', 
   const r = assemble({org: 'acme-example', window: {from: '2026-11-24T12:00:00Z', to: '2026-12-01T12:00:00Z'}, coverage: {deadlineHit: false},
     issues: [{shortId: 'ACME-API-1', project: 'acme-api', level: 'error', count: 1, users: 1, firstSeen: '2026-11-30T10:00:00Z',
       lastSeen: '2026-12-01T10:00:00Z', title: 't', culprit: null, linear: {match: null, possibleMatch: null}, frames: [],
-      github: {state: 'noRepo', why: 'unset'}}]});
+      github: {state: 'noRepo', why: 'unset'}, ci: {state: 'noRepo'}}]});
   assert.ok(r.output != null && r.output.issues.length === 1, 'assemble took the issue');
   assert.ok(!Object.prototype.hasOwnProperty.call(r.output.issues[0], 'project'), 'the entry has no project');
 });

@@ -103,7 +103,7 @@ test('the run-wide GitHub lines are issue-report\'s, said once after the counts,
   const summaryOf = (github) => assemble({org: 'acme-example', window: {from: '2026-11-24T12:00:00Z', to: '2026-12-01T12:00:00Z'},
     coverage: {deadlineHit: false}, issues: [1, 2].map((n) => ({shortId: `ACME-API-${n}`, level: 'error', count: 1, users: 1,
       firstSeen: '2026-11-30T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', title: 't', culprit: null, linear: {match: null, possibleMatch: null},
-      frames: [], github}))}).output.summary;
+      frames: [], github, ci: {state: github.state}}))}).output.summary;
   assert.ok(summaryOf({state: 'off'}).endsWith(` ${texts.NO_TOKEN}`));
   assert.ok(summaryOf({state: 'noRepo', why: 'unreadable'}).endsWith(` ${texts.UNREADABLE_SETTING}`));
   const off = [{github: {state: 'off'}}, {github: {state: 'off'}}];
