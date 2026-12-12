@@ -33,7 +33,8 @@ test('the record is saved whole and read back as it was', () => {
   useSet(r, 2, 'r1', '2026-12-26T18:00:00.000Z');
   saveRecord(f, r);
   assert.deepStrictEqual(loadRecord(f), r);
-  assert.strictEqual(fs.statSync(f).mode & 0o777, 0o600);
+  // (Windows keeps no owner, group and other bits: node answers 0o666 for any file that can be written)
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(f).mode & 0o777, 0o600);
 });
 
 test('a record that does not parse is refused, never replaced', () => {

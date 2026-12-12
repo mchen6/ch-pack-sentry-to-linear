@@ -20,7 +20,7 @@ const STEP_TIMEOUT_MS = 2 * 60 * 1000;
 function homeOf({home, env, platform, homedir}) {
   if (home != null) return home;
   if (platform === 'win32') return path.win32.join(env.LOCALAPPDATA || '', 'countinghouse');
-  return path.join(homedir(), '.countinghouse');
+  return path.posix.join(homedir(), '.countinghouse');
 }
 
 // the origin a module installed in the home declares for its key: its remote with a credential, as ch-local reads it
