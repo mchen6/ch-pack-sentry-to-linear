@@ -661,6 +661,38 @@ test('a required setting unset, under a settings file: the call is refused befor
 // GitHub is the scenario's one optional part: with a repository set for the project and no GitHub key, the runtime
 // loads the part with its remote off, no call reaches GitHub's server, and the scenario reads the refusal as no key: it
 // writes as before and says once that no commit was checked
+// sentryOrg is optional: unset, ch-access-sentry reads the only organization its key sees, from the one org call
+test('sentryOrg unset, one organization seen: it is read, from the same calls as with the setting', {timeout: 300000}, () => own({
+  file: {'@countinghouse/ch-access-linear': {linearTeam: 'ENG'}}
+}, async (rt, standIns) => {
+  standIns.sentry.route = async (tool) => (tool === 'find_organizations' ? SENTRY.orgs() : SENTRY.search([]));
+  standIns.linear.route = async () => A.getTeamAnswer();
+  const r = await rt.run({projects: [PROJECT]});
+  assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
+  assert.strictEqual(r.structuredContent.summary, 'No Sentry issue in the window.');
+  assert.deepStrictEqual(standIns.sentry.calls.map((c) => [c.tool, c.args]), [
+    ['find_organizations', {}],
+    ['search_issues', {organizationSlug: ORG, regionUrl: 'https://us.sentry.io', query: `is:unresolved project:${PROJECT} lastSeen:-7d`, limit: 10, sort: 'freq', period: '7d'}]]);
+}));
+
+// several seen: the part's refusal reaches the caller as its answer, naming only the slug-shaped names it put in
+test('sentryOrg unset, several organizations seen: the part\'s refusal reaches the caller, and nothing else is called', {timeout: 300000}, () => own({
+  file: {'@countinghouse/ch-access-linear': {linearTeam: 'ENG'}}
+}, async (rt, standIns) => {
+  const UNSHOWN = 'Not A Slug Example Org';
+  const org = (slug) => ({slug, regionUrl: 'https://us.sentry.io', webUrl: `https://${slug}.sentry.io`});
+  standIns.sentry.route = async (tool) => (tool === 'find_organizations'
+    ? structured({organizations: [org(ORG), org('beta-example'), {...org('x'), slug: UNSHOWN}], hasMore: false, nextCursor: null}) : assert.fail(tool));
+  const r = await rt.run({projects: [PROJECT]});
+  assert.strictEqual(r.isError, true, JSON.stringify(r).slice(0, 800));
+  assert.strictEqual((r._meta || {})['countinghouse/code'], 'ORG_NOT_CHOSEN', JSON.stringify(r).slice(0, 800));
+  const text = r.content.map((c) => c.text).join('\n');
+  assert.ok(text.includes(`(\`${ORG}\`, \`beta-example\` and 1 more), so none was picked.`), text);
+  assert.ok(!JSON.stringify(r).includes(UNSHOWN), JSON.stringify(r).slice(0, 800));
+  assert.deepStrictEqual(Object.fromEntries(Object.entries(standIns).map(([n, s]) => [n, s.calls.map((c) => [c.tool, c.args])])),
+    {sentry: [['find_organizations', {}]], linear: [], github: []});
+}));
+
 test('no GitHub key, with a repository set: no commit is checked, the run says so once, and the issue is still written', {timeout: 300000}, () => own({
   credentials: ['sentry', 'linear'],
   settings: {[PKG.name]: {githubRepos: `${PROJECT}=${ORG}/api`}}
