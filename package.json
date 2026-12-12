@@ -1,9 +1,15 @@
 {
   "name": "@countinghouse/ch-pack-sentry-to-linear",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "countinghouse pack: Sentry's errors into Linear issues and comments, written only through ch-access-linear's write tools.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mchen6/ch-pack-sentry-to-linear.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
     "node": ">=22.16"
   },
@@ -54,7 +60,7 @@
   },
   "devDependencies": {
     "@countinghouse/ch-access-github": "github:mchen6/ch-access-github#2def9d4c929499ad8bb5f0d8a2d7742f99ba34b1",
-    "@countinghouse/ch-access-linear": "github:mchen6/ch-access-linear#84c1e6dc5ea6ef0e6bcd7709c7c748a834e31989",
+    "@countinghouse/ch-access-linear": "github:mchen6/ch-access-linear#7984ac6a165eb85ee25b262fa30f338f916558dd",
     "@countinghouse/ch-access-sentry": "github:mchen6/ch-access-sentry#b5ec8b46bf73d92a3d491f604d6e270d6ceb92ed",
     "@countinghouse/ch-step-issue-report": "github:mchen6/ch-step-issue-report#970144e8a745c8ca0806ac2e9c9d5e5091422159",
     "@countinghouse/ch-step-log-clean": "github:mchen6/ch-step-log-clean#d04ea8d2c3fc65c700d5bc0978ac595ea55dcabe",
