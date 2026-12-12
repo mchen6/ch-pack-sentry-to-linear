@@ -55,7 +55,7 @@
     "lib/"
   ],
   "scripts": {
-    "test": "node --test \"test/*.test.js\"",
+    "test": "node --test \"test/*.test.js\" \"testing/live/test/*.test.js\"",
     "validate": "node scripts/validate.js"
   },
   "devDependencies": {

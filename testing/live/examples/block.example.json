@@ -1,0 +1,10 @@
+{
+  "id": "example-block",
+  "expectedInWindow": 0,
+  "rows": [
+    {"row": "E1", "runId": "e1-example", "project": "b", "raise": {"set": "e1", "project": "b"}, "newIssues": 1, "creates": 1, "comments": 0},
+    {"row": "E2", "runId": "e2-example", "project": "b", "raise": {"set": "labelled", "only": [2]}, "events": 1, "newIssues": 0, "creates": 0, "comments": 1, "seeds": {"seed": "EXA-2"}},
+    {"row": "E6", "again": true, "runId": "e2-example", "project": "b", "newIssues": 0, "creates": 0, "comments": 0, "seeds": {"seed": "EXA-2"}},
+    {"row": "E11", "runId": "e11-example", "project": "c", "raise": {"set": "e11", "linkSet": 1}, "newIssues": 3, "creates": 3, "comments": 0, "linkSet": 1, "otherTeamIds": ["EXB-1", "EXB-2", "EXB-3"]}
+  ]
+}
