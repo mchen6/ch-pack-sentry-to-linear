@@ -153,6 +153,20 @@ test('failedJobs is asked for the 5 newest failed runs only; runsFailed counts e
   assert.deepStrictEqual(state, {state: 'failed', repo: REPO, commit: COMMIT, jobs: ['job0', 'job1', 'job2'], more: 2, runsFailed: 7});
 });
 
+test('issues on the same failed commit: one failedJobs call per run, shared, so every such issue gets the same answer', async () => {
+  const runs = [runOf('failure'), runOf('timed_out')];
+  const byRun = {[runs[0].runId]: [job('build')], [runs[1].runId]: [job('test (22)', 'timed_out')]};
+  const c = ctxOf({runs: () => ({runs}), jobs: ({runId}) => jobsOf(byRun[runId])});
+  const {states} = await run(c.ctx, [issue(1), issue(2), issue(3)], [noHistory, noHistory, noHistory]);
+  assert.deepStrictEqual(c.calls(FAILED_JOBS).map((a) => a.runId).sort(), runs.map((r) => r.runId).sort());
+  for (const s of states) assert.deepStrictEqual(s, {state: 'failed', repo: REPO, commit: COMMIT, jobs: ['build', 'test (22)'], more: 0, runsFailed: 2});
+  // one run's jobs refused: each issue on that commit is unread, with that one call made
+  const d = ctxOf({runs: () => ({runs}), jobs: ({runId}) => (runId === runs[1].runId ? refusal('REMOTE_FAILED') : jobsOf(byRun[runId]))});
+  const refused = await run(d.ctx, [issue(1), issue(2)], [noHistory, noHistory]);
+  assert.deepStrictEqual(refused.states, [1, 2].map(() => ({state: 'unread', repo: REPO, commit: COMMIT})));
+  assert.strictEqual(d.calls(FAILED_JOBS).length, 2);
+});
+
 test('failed: failedJobs asked only for runs that failed or timed out; the first 3 distinct names across runs, and how many more', async () => {
   const runs = [runOf('failure'), runOf('success'), runOf('timed_out')];
   const byRun = {[runs[0].runId]: [job('build'), job('lint'), job('build')], [runs[2].runId]: [job('lint'), job('test (22)', 'timed_out'), job('e2e'), job('docs')]};
