@@ -6,6 +6,25 @@
     "calls": [
       "ch-step-log-clean/cleanService.clean",
       "ch-step-redact/redactService.redact"
+    ],
+    "remotes": [
+      {
+        "name": "linear",
+        "url": "https://mcp.linear.app/mcp",
+        "credential": {
+          "env": "LINEAR_TOKEN",
+          "header": "Authorization",
+          "scheme": "Bearer"
+        },
+        "tools": [
+          "get_team",
+          "list_issues",
+          "get_issue",
+          "list_comments",
+          "save_issue",
+          "save_comment"
+        ]
+      }
     ]
   }
 }
