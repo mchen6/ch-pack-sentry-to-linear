@@ -1,0 +1,56 @@
+{
+  "_recorded": {
+    "by": "testing/record.js",
+    "remote": "sentry",
+    "tool": "get_issue_details"
+  },
+  "request": {
+    "arguments": {
+      "organizationSlug": "acme-example",
+      "regionUrl": "https://us.sentry.io",
+      "issueId": "ACME-API-3"
+    }
+  },
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"issue\":{\"shortId\":\"ACME-API-3\"},\"event\":{\"tags\":[{\"key\":\"level\",\"value\":\"error\"}],\"exceptions\":[{\"stacktrace\":{\"frames\":[{\"filename\":\"src/upstream.js\",\"absPath\":\"removed\",\"function\":\"fetchUpstream\",\"lineNo\":42,\"inApp\":true},{\"filename\":\"node:internal/timers\",\"function\":\"listOnTimeout\",\"lineNo\":569,\"inApp\":false}]}}]}}"
+      }
+    ],
+    "structuredContent": {
+      "issue": {
+        "shortId": "ACME-API-3"
+      },
+      "event": {
+        "tags": [
+          {
+            "key": "level",
+            "value": "error"
+          }
+        ],
+        "exceptions": [
+          {
+            "stacktrace": {
+              "frames": [
+                {
+                  "filename": "src/upstream.js",
+                  "absPath": "removed",
+                  "function": "fetchUpstream",
+                  "lineNo": 42,
+                  "inApp": true
+                },
+                {
+                  "filename": "node:internal/timers",
+                  "function": "listOnTimeout",
+                  "lineNo": 569,
+                  "inApp": false
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

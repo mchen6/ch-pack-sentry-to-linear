@@ -1,0 +1,31 @@
+{
+  "_recorded": {
+    "by": "testing/record.js",
+    "remote": "sentry",
+    "tool": "find_organizations"
+  },
+  "request": {
+    "arguments": {
+      "query": "acme-example"
+    }
+  },
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"organizations\":[{\"slug\":\"acme-example\",\"regionUrl\":\"https://us.sentry.io\",\"webUrl\":\"https://acme-example.sentry.io\"}],\"hasMore\":false,\"nextCursor\":null}"
+      }
+    ],
+    "structuredContent": {
+      "organizations": [
+        {
+          "slug": "acme-example",
+          "regionUrl": "https://us.sentry.io",
+          "webUrl": "https://acme-example.sentry.io"
+        }
+      ],
+      "hasMore": false,
+      "nextCursor": null
+    }
+  }
+}

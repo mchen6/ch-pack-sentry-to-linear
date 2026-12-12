@@ -1,0 +1,62 @@
+{
+  "_recorded": {
+    "by": "testing/record.js",
+    "remote": "sentry",
+    "tool": "search_issues"
+  },
+  "request": {
+    "arguments": {
+      "organizationSlug": "acme-example",
+      "regionUrl": "https://us.sentry.io",
+      "query": "is:unresolved project:acme-api lastSeen:-7d",
+      "limit": 10,
+      "sort": "freq",
+      "period": "7d"
+    }
+  },
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"issues\":[{\"shortId\":\"ACME-API-1\",\"projectSlug\":\"acme-api\",\"title\":\"TimeoutError: upstream request 1 exceeded\",\"culprit\":\"app.handler\",\"occurrences\":99,\"usersImpacted\":1,\"firstSeen\":\"2026-11-30T10:00:00Z\",\"lastSeen\":\"2026-12-01T10:00:00Z\",\"assignedTo\":\"Example Person 1\"},{\"shortId\":\"ACME-API-2\",\"projectSlug\":\"acme-api\",\"title\":\"TimeoutError: upstream request 2 exceeded\",\"culprit\":\"app.handler\",\"occurrences\":98,\"usersImpacted\":1,\"firstSeen\":\"2026-11-30T10:00:00Z\",\"lastSeen\":\"2026-12-01T10:00:00Z\",\"assignedTo\":null},{\"shortId\":\"ACME-API-3\",\"projectSlug\":\"acme-api\",\"title\":\"TimeoutError: upstream request 3 exceeded\",\"culprit\":\"app.handler\",\"occurrences\":97,\"usersImpacted\":1,\"firstSeen\":\"2026-11-30T10:00:00Z\",\"lastSeen\":\"2026-12-01T10:00:00Z\",\"assignedTo\":null}]}"
+      }
+    ],
+    "structuredContent": {
+      "issues": [
+        {
+          "shortId": "ACME-API-1",
+          "projectSlug": "acme-api",
+          "title": "TimeoutError: upstream request 1 exceeded",
+          "culprit": "app.handler",
+          "occurrences": 99,
+          "usersImpacted": 1,
+          "firstSeen": "2026-11-30T10:00:00Z",
+          "lastSeen": "2026-12-01T10:00:00Z",
+          "assignedTo": "Example Person 1"
+        },
+        {
+          "shortId": "ACME-API-2",
+          "projectSlug": "acme-api",
+          "title": "TimeoutError: upstream request 2 exceeded",
+          "culprit": "app.handler",
+          "occurrences": 98,
+          "usersImpacted": 1,
+          "firstSeen": "2026-11-30T10:00:00Z",
+          "lastSeen": "2026-12-01T10:00:00Z",
+          "assignedTo": null
+        },
+        {
+          "shortId": "ACME-API-3",
+          "projectSlug": "acme-api",
+          "title": "TimeoutError: upstream request 3 exceeded",
+          "culprit": "app.handler",
+          "occurrences": 97,
+          "usersImpacted": 1,
+          "firstSeen": "2026-11-30T10:00:00Z",
+          "lastSeen": "2026-12-01T10:00:00Z",
+          "assignedTo": null
+        }
+      ]
+    }
+  }
+}
