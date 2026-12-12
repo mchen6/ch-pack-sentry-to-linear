@@ -7,6 +7,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const {makeStandIn} = require('../testing/stand-in');
 const sentryClock = require('@countinghouse/ch-access-sentry/lib/clock');
 const fakes = require('./fixtures/write-fakes');
@@ -94,14 +95,14 @@ function linearSide({holders = {}, over = () => undefined} = {}) {
   };
 }
 
-function standIn(items, linear, {clock = () => T0} = {}) {
+function standIn(items, linear, {clock = () => T0, frames = null} = {}) {
   const sentry = (tool, args) => {
     if (tool === 'find_organizations') return sentryResult({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`}], hasMore: false, nextCursor: null});
     if (tool === 'search_issues') return sentryResult({issues: items});
-    return sentryResult({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: []}});
+    return sentryResult({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: frames == null ? [] : [{type: 'Error', value: 'x', stacktrace: {frames}}]}});
   };
   return makeStandIn({sentry, linear, clock, partsDir: PARTS_DIR,
-    settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}}});
+    settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}, ...(frames == null ? {} : {scenario: {githubRepos: 'acme-api=acme-example/api'}})}});
 }
 async function run(s, {dir, clock = () => T0}) {
   fakes.real = realActions(dir, clock);
@@ -355,4 +356,154 @@ test('Linear\'s read-back of the day\'s creates can\'t be read: that create fail
   assert.deepStrictEqual(out.failed, [{shortId: 'ACME-API-1', kind: 'create', why: 'cap', cap: 'readBack'}]);
   assert.deepStrictEqual(out.drafted, [{shortId: 'ACME-API-2', why: 'capped'}]);
   assert.deepStrictEqual(saves(s), []);
+});
+
+// one run on a stack trace of this one frame, whose file has a commit: the one write's answer and what Linear was sent
+async function runOnFrame(frame, over = {}) {
+  const {FILE_COMMITS} = require('../lib/github');
+  const s = standIn([sentryItem(1, over)], linearSide(), {frames: [{inApp: true, ...frame}]});
+  const asked = [];
+  const ctx = Object.create(s.ctx, {call: {value: async (address, args) => {
+    if (address !== FILE_COMMITS) return s.ctx.call(address, args);
+    asked.push(args.path);
+    return {output: {commits: [{sha: 'a'.repeat(40), date: '2026-11-28T10:00:00Z', authorLogin: 'jdoe'}], more: false}};
+  }}});
+  const out = await run({...s, ctx, calls: s.calls}, {dir: await freshStore()});
+  const sent = saves(s);
+  return {out, asked, sent, lines: sent.length === 1 ? sent[0].args.description.split('\n') : []};
+}
+const deepPath = (n) => `src/${'part/'.repeat(120)}`.slice(0, n - 4).replace(/\/$/, 'x') + 'x.js';
+
+test('a very long file path does not stop the issue from being created: with its function and line, and with a commit', async () => {
+  for (const n of [300, 317, 400, 494, 500, 512]) {
+    const {out, sent, lines} = await runOnFrame({filename: deepPath(n), function: 'f'.repeat(200), lineNo: 12345});
+    assert.deepStrictEqual(out.failed, [], `${n} characters`);
+    assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind]), [['ACME-API-1', 'create']], `${n} characters`);
+    assert.strictEqual(sent.length, 1);
+    assert.ok(lines.every((l) => l.length <= 500), `${n} characters: a line of ${Math.max(...lines.map((l) => l.length))}`);
+    const shown = lines[lines.indexOf('In-app frames:') + 2];
+    if (n <= 494) assert.strictEqual(shown, `${deepPath(n)}:12345`, `${n} characters: the path with its line number`);
+    else if (n === 500) assert.ok(shown === deepPath(500) && shown.length === 500, 'the longest line: the path alone, whole');
+    else assert.ok(shown.length <= 500 && shown.endsWith('\u2026'), `${n} characters: cut by the cleaning`);
+  }
+});
+
+test('a secret in a path long enough to be cut: masked whole before any cut, so no part of it is in what is sent, answered or asked', async () => {
+  const body = crypto.randomBytes(18).toString('hex');
+  const token = ['gh', 'p_', body].join('');
+  const room = 512 - token.length - 1;
+  const at = (k) => { // the token from character k of a path of 512, a folder of its own
+    const rest = deepPath(room);
+    const cut = k === 0 ? 0 : rest.indexOf('/', k - 1) + 1;
+    return `${rest.slice(0, cut)}${token}/${rest.slice(cut)}`;
+  };
+  const lineNo = Number.MAX_SAFE_INTEGER;
+  // (the line number leaves 483 characters for the path: the rows put the token before, across and after the place a cut
+  // to that length would fall, in a folder of its own and inside one long name)
+  const rows = [['before the cut', at(0)], ['across the cut', at(4)], ['across the cut, a folder later', at(9)], ['after it', at(60)], ['in the middle', at(250)],
+    ['at the path\'s end', `${deepPath(room)}/${token}`], ['at the start of one long name', `${token}-${'b'.repeat(room)}`],
+    ['inside one long name, across the cut', `${'b'.repeat(14)}-${token}-${'b'.repeat(room - 16)}.`.slice(0, 512)], ['in a long name in a folder', `src/${token}-${'b'.repeat(room - 4)}`]];
+  for (const [where, filename] of rows) {
+    assert.ok(filename.length === 512 && filename.includes(token), `${where}: ${filename.length}`);
+    const {out, asked, sent, lines} = await runOnFrame({filename, function: 'f', lineNo});
+    const all = JSON.stringify([out, sent.map((c) => c.args), asked]);
+    for (let k = 0; k + 6 <= body.length; k++) assert.ok(!all.includes(body.slice(k, k + 6)), `${where}: part of the secret is there`);
+    assert.strictEqual(out.written.length, 1, where);
+    // the line is the masked path, whole: the line number doesn't fit beside it
+    assert.strictEqual(lines[lines.indexOf('In-app frames:') + 2], filename.replace(token, '<githubToken>'), where);
+  }
+});
+
+// the assignee's line in the new issue, for this value from Sentry; `out` is the whole answer
+async function runOnAssignee(assignedTo) {
+  const {out, sent, lines} = await runOnFrame({filename: 'src/a.js', function: null, lineNo: 1}, {assignedTo});
+  assert.strictEqual(sent.length, 1, JSON.stringify(assignedTo));
+  return {said: lines.filter((l) => l.startsWith('Assigned in Sentry')), all: JSON.stringify([out, sent.map((c) => c.args)])};
+}
+
+test('the new issue says who the error is assigned to in Sentry when that is one plain word', async () => {
+  for (const word of ['jdoe', 'backend-team', 'j.doe_2']) {
+    const {said, all} = await runOnAssignee(word);
+    assert.deepStrictEqual(said, [`Assigned in Sentry to ${word}.`]);
+    assert.ok(all.includes(`"assignedTo":"${word}"`), 'the answer says it too');
+  }
+});
+
+test('an assignee is named only when the cleaning leaves the value exactly as Sentry gave it: an address in any form is not', async () => {
+  const beside = ['​', '‍', '⁠', '­', '﻿', '‮', '\u{e0061}', '\x1b[0m', '*', '_', '<b>', ' '];
+  const values = ['Pat Example', 'jdoe ', ' jdoe', 'jdoe​', '​jdoe', '*jdoe*', '<b>jdoe</b>', 'jdoe\n', '#backend', null,
+    '@jdoe', 'anna@example.invalid', 'anna-@mail', 'anna.@localhost', '@example.invalid', '<anna>@example.invalid', 'Anna <anna@example.invalid>', 'anna＠example.invalid',
+    ...beside.flatMap((x) => [`anna${x}@example.invalid`, `anna@${x}example.invalid`, `anna-${x}@mail`, `anna-@${x}mail`])];
+  for (const v of values) {
+    const {said, all} = await runOnAssignee(v);
+    assert.deepStrictEqual(said, [], JSON.stringify(v));
+    assert.ok(all.includes('"assignedTo":null') && !/"assignedTo":"/.test(all) && !all.includes('Assigned in Sentry'), `${JSON.stringify(v)}: the answer names no one`);
+    if (v != null && v.includes('@')) assert.ok(!/anna|example\.invalid|localhost/.test(all), `${JSON.stringify(v)}: no part of it`);
+  }
+});
+
+// one run on an issue whose release's commit has one failed CI run with these jobs: the CI line in the new issue, and
+// the whole answer with what Linear was sent. `over`: (address, args) -> an answer to use instead, or undefined.
+const CI_COMMIT = 'b'.repeat(40);
+async function runOnJobs(names, over = () => undefined) {
+  const {LIST_RUNS, FAILED_JOBS} = require('../lib/ci');
+  const {FILE_COMMITS} = require('../lib/github');
+  const s = standIn([sentryItem(1)], linearSide(), {frames: [{inApp: true, filename: 'src/a.js', function: null, lineNo: 1}]});
+  const ctx = Object.create(s.ctx, {call: {value: async (address, args) => {
+    const o = over(address, args);
+    if (o !== undefined) { if (o instanceof Error) throw o; return o; }
+    if (address === FILE_COMMITS) return {output: {commits: [], more: false}};
+    if (address === LIST_RUNS) return {output: {runs: [{runId: '7', conclusion: 'failure', commit: CI_COMMIT}]}};
+    if (address === FAILED_JOBS) return {output: {jobs: names.map((name) => ({name}))}};
+    const r = await s.ctx.call(address, args);
+    if (address !== 'ch-access-sentry/sentryService.recentIssues') return r;
+    return {...r, output: {...r.output, issues: r.output.issues.map((i) => ({...i, releaseCommit: CI_COMMIT}))}};
+  }}});
+  const out = await run({...s, ctx, calls: s.calls}, {dir: await freshStore()});
+  const sent = saves(s);
+  assert.deepStrictEqual([out.written.length, out.failed, sent.length], [1, [], 1], 'the issue is made');
+  const said = sent[0].args.description.split('\n').filter((l) => l.includes('CI on that commit'));
+  assert.strictEqual(said.length, 1);
+  return {out, line: said[0], all: JSON.stringify([out, sent.map((c) => c.args)])};
+}
+const CI_FAILED = 'The latest event is from release `bbbbbbb`; CI on that commit failed';
+
+test('a failed job\'s name is masked like the issue\'s other text, in the new issue and in the answer', async () => {
+  const body = crypto.randomBytes(18).toString('hex');
+  const token = ['gh', 'p_', body].join('');
+  for (const [names, shown] of [
+    [['build (linux)'], '`build (linux)`'],
+    [['deploy anna@example.invalid'], '`deploy <email>`'],
+    [['deploy anna​@example.invalid'], '`deploy <email>`'],
+    [[`deploy ${token}`], '`deploy <githubToken>`'],
+    [['deploy 10.1.2.3'], '`deploy <ipv4>`'],
+    [['deploy anna@example.invalid', 'deploy ben@example.invalid', 'lint'], '`deploy <email>` and `lint`'],
+    [['a@example.invalid 1', 'a@example.invalid 2', 'b@example.invalid 1', 'b@example.invalid 2', 'lint', 'build', 'e2e'], '`<email> 1`, `<email> 2`, `lint` and 2 more']
+  ]) {
+    const {line, all} = await runOnJobs(names);
+    assert.strictEqual(line, `${CI_FAILED}: ${shown}.`);
+    assert.ok(!/anna|ben@|example\.invalid|10\.1\.2\.3/.test(all), shown);
+    for (let k = 0; k + 6 <= body.length; k++) assert.ok(!all.includes(body.slice(k, k + 6)), 'part of the secret is there');
+  }
+});
+
+test('a failed job\'s name longer than the line shows, with a secret across the place it is cut: no part of the secret in the new issue or the answer', async () => {
+  const body = crypto.randomBytes(18).toString('hex');
+  const token = ['gh', 'p_', body].join('');
+  for (let before = 55; before <= 105; before += 5) {
+    for (const join of [' ', '-']) {
+      const {line, all} = await runOnJobs([`${'x'.repeat(before - 1)}${join}${token} and ${'y'.repeat(60)}`]);
+      for (let k = 0; k + 6 <= body.length; k++) assert.ok(!all.includes(body.slice(k, k + 6)), `at ${before}: part of the secret is there`);
+      assert.ok(!all.includes(token.slice(0, 5)), `at ${before}`);
+      assert.ok(line.startsWith(`${CI_FAILED}: \`xxxx`) && line.endsWith('…`.'), line);
+    }
+  }
+});
+
+test('failed jobs\' names that can\'t be cleaned are not shown: the new issue is made, and says no failed job could be named', async () => {
+  // redact answers for Sentry's text, then fails on the job's name
+  const over = (address, args) => (address === 'ch-step-redact/redactService.redact' && JSON.stringify(args).includes('deploy-the-thing') ? new Error('late') : undefined);
+  const {line, all} = await runOnJobs(['deploy-the-thing'], over);
+  assert.strictEqual(line, `${CI_FAILED}, and no failed job could be named.`);
+  assert.ok(!all.includes('deploy-the-thing'));
 });

@@ -268,7 +268,7 @@ test('no repository set, and no GitHub key allowed: no GitHub call is made, the 
   const issues = [issue(1, {frames: [{file: 'lib/db.js', function: null, line: null}]})];
   const github = await run(ctx, issues);
   const r = runWide(github, await ciPhase(ctx, issues, github.states, {projects: ['acme-api'], settingValue: undefined, given: null,
-    notAfter: T0 + 37000, clock: () => T0, timer: timerOf().timer}));
+    notAfter: T0 + 37000, clock: () => T0, timer: timerOf().timer, clean: async (names) => names}));
   assert.deepStrictEqual(log, []);
   assert.deepStrictEqual([r.github.states, r.ci], [[{state: 'noRepo', why: 'unset'}], [{state: 'noRepo'}]]);
   const out = assemble({org: 'acme-example', window: {from: '2026-11-24T12:00:00Z', to: '2026-12-01T12:00:00Z'},
@@ -291,7 +291,7 @@ test('a key not allowed on a CI call after a commit was read: the draft shows th
       lastSeen: '2026-12-01T10:00:00Z', assignedTo: null, linear: {match: null, possibleMatch: null}, github: r.github.states[0], ci: r.ci[0]}]}).output;
   assert.ok(out != null && out.issues.length === 1, JSON.stringify(out && out.coverage));
   const body = out.issues[0].draft.body;
-  assert.ok(body.includes('A possible cause: commit 1111111 by jdoe changed `lib/db.js`'), body);
+  assert.ok(body.includes('The last commit on the default branch to change `lib/db.js`, a file in the stack trace shown, dated no later than when this issue was first seen: 1111111 by jdoe, on 2026-11-20 ('), body);
   assert.ok(!body.includes('No commit was checked') && !out.summary.includes('No commit was checked'), body);
 });
 

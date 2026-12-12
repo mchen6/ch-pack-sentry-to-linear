@@ -160,5 +160,5 @@ test('a frame file only plain()\'s mark rule changed is asked by its own name, a
   assert.ok(!JSON.stringify(r.output).includes('__init__'), 'the answer holds the file\'s own name');
   assert.deepStrictEqual(r.output.issues[0].frames.map((f) => f.file), ['lib/init.py']);
   assert.ok(JSON.stringify(r.output.issues[0].draft).includes('lib/init.py'), 'the draft shows the frame as the chain left it');
-  assert.ok(JSON.stringify(r.output.issues[0].draft).includes('changed a file in the stack trace shown, on'), 'the commit line doesn\'t name the file');
+  assert.ok(JSON.stringify(r.output.issues[0].draft).includes("to change a file in the stack trace shown whose name can't be given here, dated "), 'the commit line doesn\'t name the file');
 });
