@@ -139,12 +139,12 @@ function build(home, {omit = []} = {}) {
 // MCP result
 // (omit: parts left out of the runtime; edit(packs): a change to the packed copies before the start; file: the
 // settings in a settings file instead, {<package>: {<setting>: value}}, through --settingsFile; settings: more settings, in
-// the same shape, added to either)
-async function start(home, standIns, {credentials = Object.keys(REMOTES), omit, edit, file, settings = {}} = {}) {
+// the same shape, added to either; allowed: the remotes whose credential --remoteCredentials allows, every one unless said)
+async function start(home, standIns, {credentials = Object.keys(REMOTES), allowed = Object.keys(REMOTES), omit, edit, file, settings = {}} = {}) {
   const {packs, sc, parts} = build(home, {omit});
   if (edit) edit(packs);
   const allowance = path.join(home, 'remote-credentials.json');
-  writeJson(allowance, Object.fromEntries(Object.values(REMOTES).map((r) => [r.origin, [r.env]])));
+  writeJson(allowance, Object.fromEntries(allowed.map((name) => [REMOTES[name].origin, [REMOTES[name].env]])));
   const settingsFile = path.join(home, file != null ? 'settings.json' : 'module-settings.json');
   // (each package's settings merged one by one: a package named in both keeps the settings of each)
   const merged = (base) => Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(settings)])].map((pkg) => [pkg, {...base[pkg], ...settings[pkg]}]));
@@ -730,6 +730,51 @@ test('no GitHub key, with a repository set: no commit is checked, the run says s
   ordered('sentry', [['find_organizations', ORG], ['search_issues', `is:unresolved project:${PROJECT} lastSeen:-7d`], ['get_issue_details', NEW]]);
   ordered('linear', [['get_team', 'ENG'], ['list_issues', linkOf(NEW)], ['list_issues', `${NEW} TypeError`],
     ['get_team', 'ENG'], ['list_issues', linkOf(NEW)], ['list_issues', 'createdAt'], ['save_issue', null]]);
+  noErrors();
+}));
+
+// GitHub's key not allowed for the module's calls (here none is set up, and --remoteCredentials doesn't name GitHub's
+// variable): the runtime refuses each GitHub call as not allowed, and the run and each new issue say so, never the
+// no-token line.
+test('no GitHub key allowed for its calls, with a repository set: no commit is checked, the run and the issue say why, and the issue is still written', {timeout: 300000}, () => own({
+  credentials: ['sentry', 'linear'],
+  allowed: ['sentry', 'linear'],
+  settings: {[PKG.name]: {githubRepos: `${PROJECT}=${ORG}/api`}}
+}, async (rt, standIns, home) => {
+  const {noErrors} = callsOf(standIns);
+  setStore(home, aged());
+  const NEW = 'ACME-API-10';
+  standIns.sentry.route = async (tool, args) => {
+    if (tool === 'find_organizations') return SENTRY.orgs();
+    if (tool === 'search_issues') return SENTRY.search([SENTRY.item(NEW, {title: 'TypeError: boom 10'})]);
+    return SENTRY.details(args.issueId);
+  };
+  standIns.linear.route = async (tool, args) => {
+    if (tool === 'get_team') return A.getTeamAnswer();
+    if (tool === 'list_issues') return A.listIssuesAnswer([]);
+    if (tool === 'save_issue') return A.saveIssueAnswer({id: 'ENG-10', uuid: A.uuidOf(10), title: args.title, description: args.description,
+      url: 'https://linear.app/acme-example/issue/ENG-10/sentry-acme-api-10-typeerror-boom-10'});
+    throw new Error(`no ${tool} call is expected`);
+  };
+  const r = await rt.run({projects: [PROJECT]});
+  assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
+  const out = r.structuredContent;
+  assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind, w.identifier]), [[NEW, 'create', 'ENG-10']]);
+  const runLine = 'No commit was checked in this run: no GitHub key is allowed for these calls (none is set up for them, or the one set up is '
+    + 'for something else); countinghouse\'s log, from when the module loaded, says which.';
+  const issueLine = 'No commit was checked: no GitHub key is allowed for this run\'s calls (countinghouse\'s log says why).';
+  assert.ok(out.summary.endsWith(` ${runLine}`), out.summary);
+  assert.strictEqual(out.summary.split(runLine).length - 1, 1, 'the run line is said once');
+  assert.ok(!JSON.stringify(out).includes('no GitHub token'), 'never the no-token line');
+  assert.deepStrictEqual(out.issues.map((i) => [i.github, i.ci]), [[{state: 'notAllowed'}, {state: 'notAllowed'}]]);
+  const sent = standIns.linear.calls.find((c) => c.tool === 'save_issue').args.description;
+  for (const body of [sent, out.issues[0].draft.body]) {
+    const lines = body.split('\n');
+    assert.strictEqual(lines.filter((l) => l === issueLine).length, 1, body);
+    assert.ok(!lines.some((l) => /could be checked|looked up|possible cause|\bCI\b/.test(l)), body);
+  }
+  // no GitHub call reaches its server
+  assert.deepStrictEqual(standIns.github.calls, []);
   noErrors();
 }));
 

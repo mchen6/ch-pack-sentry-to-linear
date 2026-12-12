@@ -106,6 +106,8 @@ test('the run-wide GitHub lines are issue-report\'s, said once after the counts,
       frames: [], github, ci: {state: github.state}}))}).output.summary;
   assert.ok(summaryOf({state: 'off'}).endsWith(` ${texts.NO_TOKEN}`));
   assert.ok(summaryOf({state: 'noRepo', why: 'unreadable'}).endsWith(` ${texts.UNREADABLE_SETTING}`));
+  assert.ok(summaryOf({state: 'notAllowed'}).endsWith(` ${texts.NOT_ALLOWED}`));
+  assert.deepStrictEqual(texts.githubRunLines([{github: {state: 'notAllowed'}}]), [texts.NOT_ALLOWED]);
   const off = [{github: {state: 'off'}}, {github: {state: 'off'}}];
   assert.deepStrictEqual(texts.githubRunLines(off, {givenUnused: true}), [texts.NO_TOKEN, texts.GIVEN_UNUSED]);
   assert.deepStrictEqual(texts.githubRunLines([{github: {state: 'noRepo', why: 'unset'}}], {}), []);

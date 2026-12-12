@@ -3,7 +3,7 @@
 // fileCommits answers come from the row.
 const test = require('node:test');
 const assert = require('node:assert');
-const {githubPhase, reposOf, pathOf, askedAs, FILE_COMMITS, RESERVE_MS} = require('../lib/github');
+const {githubPhase, reposOf, pathOf, askedAs, runWide, FILE_COMMITS, RESERVE_MS} = require('../lib/github');
 const {PH} = require('../lib/batch');
 
 const T0 = Date.parse('2026-12-01T12:00:00Z');
@@ -214,6 +214,85 @@ test('with no GitHub token, every issue\'s state is off, and the run says it onc
     {projects: ['acme-api', 'web'], settingValue: 'acme-api=acme-example/api'});
   assert.deepStrictEqual(r.states, [{state: 'off'}, {state: 'off'}, {state: 'off'}]);
   assert.deepStrictEqual(r.lines, {off: true, unreadable: false, givenUnused: false});
+});
+
+test('no GitHub key allowed for the run\'s calls, and no commit read: every issue\'s state is notAllowed, and no line says no token', async () => {
+  const {ctx} = ctxOf(() => refusal('REMOTE_CREDENTIAL_NOT_ALLOWED'));
+  const r = await run(ctx, [issue(1), issue(2, {project: 'web'}), issue(3, {frames: []})],
+    {projects: ['acme-api', 'web'], settingValue: 'acme-api=acme-example/api'});
+  assert.deepStrictEqual(r.states, [{state: 'notAllowed'}, {state: 'notAllowed'}, {state: 'notAllowed'}]);
+  assert.deepStrictEqual(r.lines, {off: false, unreadable: false, givenUnused: false});
+  assert.strictEqual(r.commitsRead, false);
+});
+
+test('a key not allowed for some calls after a commit was read: the commits are kept, and the refused file\'s issue is unread', async () => {
+  const {ctx} = ctxOf((a) => (a.path === 'lib/pool.js' ? refusal('REMOTE_CREDENTIAL_NOT_ALLOWED') : {commits: [commit(1)], more: false}));
+  const r = await run(ctx, [issue(1), issue(2, {frames: [{file: 'lib/pool.js'}]})], {settingValue: 'acme-api=acme-example/api'});
+  assert.deepStrictEqual(r.states.map((x) => x.state), ['ok', 'unread']);
+  assert.strictEqual(r.commitsRead, true);
+  assert.strictEqual(r.lines.off, false);
+});
+
+test('no token and no key allowed in one run: no token is said, as off', async () => {
+  const {ctx} = ctxOf((a) => refusal(a.path === 'lib/pool.js' ? 'REMOTE_CREDENTIAL_NOT_ALLOWED' : 'REMOTE_CREDENTIAL_MISSING'));
+  const r = await run(ctx, [issue(1), issue(2, {frames: [{file: 'lib/pool.js'}]})], {settingValue: 'acme-api=acme-example/api'});
+  assert.deepStrictEqual(r.states, [{state: 'off'}, {state: 'off'}]);
+  assert.strictEqual(r.lines.off, true);
+});
+
+test('runWide: a key not allowed on a CI call makes the run notAllowed only when no GitHub call answered; no token on either side makes it off', () => {
+  const g = (states, commitsRead) => ({states, lines: {off: false, unreadable: false, givenUnused: false}, commitsRead});
+  const c = (states, more = {}) => ({states, off: false, notAllowed: false, ...more});
+  const unread = {state: 'unread', repo: 'acme-example/api', commit: SHA(1)};
+  const noFiles = [{state: 'noFiles'}, {state: 'noFiles'}];
+  let r = runWide(g(noFiles, false), c([unread, unread], {notAllowed: true}));
+  assert.deepStrictEqual([r.github.states, r.ci], [[{state: 'notAllowed'}, {state: 'notAllowed'}], [{state: 'notAllowed'}, {state: 'notAllowed'}]]);
+  assert.strictEqual(r.github.lines.off, false);
+  const ok = {state: 'ok', repo: 'acme-example/api', source: 'setting', givenNotUsed: false, files: []};
+  r = runWide(g([ok, {state: 'noFiles'}], true), c([unread, unread], {notAllowed: true}));
+  assert.deepStrictEqual([r.github.states.map((x) => x.state), r.ci], [['ok', 'noFiles'], [unread, unread]]);
+  // (a CI read that answered is kept too: its issue shows what it found, the refused one is unread)
+  const ran = {state: 'failed', repo: 'acme-example/api', commit: SHA(3), jobs: ['build'], more: 0, runsFailed: 1};
+  r = runWide(g(noFiles, false), c([ran, unread], {notAllowed: true, ciRead: true}));
+  assert.deepStrictEqual([r.github.states, r.ci], [noFiles, [ran, unread]]);
+  r = runWide(g(noFiles, false), c([{state: 'off'}, {state: 'off'}], {off: true}));
+  assert.deepStrictEqual([r.github.states, r.github.lines.off], [[{state: 'off'}, {state: 'off'}], true]);
+  r = runWide(g(noFiles, false), c([unread, unread]));
+  assert.deepStrictEqual([r.github.states, r.ci], [noFiles, [unread, unread]]);
+});
+
+test('no repository set, and no GitHub key allowed: no GitHub call is made, the issue says only that no repository is set, and no line says a key or a token', async () => {
+  const {assemble} = require('@countinghouse/ch-step-issue-report/lib/issue-report');
+  const {ciPhase} = require('../lib/ci');
+  const {ctx, log} = ctxOf(() => refusal('REMOTE_CREDENTIAL_NOT_ALLOWED'));
+  const issues = [issue(1, {frames: [{file: 'lib/db.js', function: null, line: null}]})];
+  const github = await run(ctx, issues);
+  const r = runWide(github, await ciPhase(ctx, issues, github.states, {projects: ['acme-api'], settingValue: undefined, given: null,
+    notAfter: T0 + 37000, clock: () => T0, timer: timerOf().timer}));
+  assert.deepStrictEqual(log, []);
+  assert.deepStrictEqual([r.github.states, r.ci], [[{state: 'noRepo', why: 'unset'}], [{state: 'noRepo'}]]);
+  const out = assemble({org: 'acme-example', window: {from: '2026-11-24T12:00:00Z', to: '2026-12-01T12:00:00Z'},
+    coverage: {issuesListed: 1, calls: 1, deadlineHit: false, notChecked: []},
+    issues: [{...issues[0], title: 't', culprit: null, level: 'error', count: 1, users: 1, lastSeen: '2026-12-01T10:00:00Z', assignedTo: null,
+      linear: {match: null, possibleMatch: null}, github: r.github.states[0], ci: r.ci[0]}]}).output;
+  const said = out.issues[0].draft.body.split('\n').filter((l) => /GitHub|commit|\bCI\b/i.test(l));
+  assert.deepStrictEqual(said, ['No commit could be checked (no GitHub repository is set for this Sentry project).']);
+  assert.ok(!/GitHub|commit/i.test(out.summary), out.summary);
+});
+
+test('a key not allowed on a CI call after a commit was read: the draft shows the commit, and no line says no commit was checked', () => {
+  const {assemble} = require('@countinghouse/ch-step-issue-report/lib/issue-report');
+  const ok = {state: 'ok', repo: 'acme-example/api', source: 'setting', givenNotUsed: false, files: [{file: 'lib/db.js', sha: SHA(1), date: '2026-11-20T10:00:00.000Z', by: 'jdoe'}]};
+  const unread = {state: 'unread', repo: 'acme-example/api', commit: SHA(2)};
+  const r = runWide({states: [ok], lines: {off: false, unreadable: false, givenUnused: false}, commitsRead: true}, {states: [unread], off: false, notAllowed: true});
+  const out = assemble({org: 'acme-example', window: {from: '2026-11-24T12:00:00Z', to: '2026-12-01T12:00:00Z'},
+    coverage: {issuesListed: 1, calls: 1, deadlineHit: false, notChecked: []},
+    issues: [{...issue(1, {frames: [{file: 'lib/db.js', function: null, line: null}]}), title: 't', culprit: null, level: 'error', count: 1, users: 1,
+      lastSeen: '2026-12-01T10:00:00Z', assignedTo: null, linear: {match: null, possibleMatch: null}, github: r.github.states[0], ci: r.ci[0]}]}).output;
+  assert.ok(out != null && out.issues.length === 1, JSON.stringify(out && out.coverage));
+  const body = out.issues[0].draft.body;
+  assert.ok(body.includes('A possible cause: commit 1111111 by jdoe changed `lib/db.js`'), body);
+  assert.ok(!body.includes('No commit was checked') && !out.summary.includes('No commit was checked'), body);
 });
 
 test('no repository, no file in its frames, only paths fileCommits wouldn\'t take, or a setting it can\'t read: no call, and the state says which', async () => {
