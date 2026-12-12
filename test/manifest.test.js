@@ -5,13 +5,16 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const pkg = require('../package.json');
+const {LIST_RUNS, FAILED_JOBS, RUN_COMMITS} = require('../lib/ci');
+// the GitHub part's addresses lib calls: the commits of each frame file, and CI on the release's commit
+const GITHUB = {fileCommits: require('../lib/github').FILE_COMMITS, listRuns: LIST_RUNS, failedJobs: FAILED_JOBS, runCommits: RUN_COMMITS};
 
 test('the package is a scenario and declares exactly the parts lib calls, each once', () => {
   const ch = pkg.countinghouse;
   assert.ok(ch != null && typeof ch === 'object', 'package.json has no countinghouse field');
   assert.strictEqual(ch.role, 'scenario');
   assert.ok(Array.isArray(ch.calls), 'countinghouse.calls is not a list');
-  const used = [require('../lib/read').ADDRESS, require('../lib/write').ADDRESS, require('../lib/parts').PARTS, {fileCommits: require('../lib/github').FILE_COMMITS}].flatMap(Object.values);
+  const used = [require('../lib/read').ADDRESS, require('../lib/write').ADDRESS, require('../lib/parts').PARTS, GITHUB].flatMap(Object.values);
   assert.strictEqual(new Set(ch.calls).size, ch.calls.length, 'countinghouse.calls names an address twice');
   assert.deepStrictEqual([...ch.calls].sort(), [...new Set(used)].sort());
 });
@@ -20,6 +23,6 @@ test('the package is a scenario and declares exactly the parts lib calls, each o
 // what is left out.
 test('the GitHub part is optional, and what is left out without it is said', () => {
   const ch = pkg.countinghouse;
-  assert.deepStrictEqual(ch.optionalCalls, [require('../lib/github').FILE_COMMITS]);
-  assert.deepStrictEqual(ch.optionalWithout, {'ch-access-github': 'no commit is checked on GitHub'});
+  assert.deepStrictEqual(ch.optionalCalls, Object.values(GITHUB));
+  assert.deepStrictEqual(ch.optionalWithout, {'ch-access-github': 'no commit or CI is checked on GitHub'});
 });

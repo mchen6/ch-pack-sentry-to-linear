@@ -700,3 +700,52 @@ test('no GitHub key, with a repository set: no commit is checked, the run says s
     ['get_team', 'ENG'], ['list_issues', linkOf(NEW)], ['list_issues', 'createdAt'], ['save_issue', null]]);
   noErrors();
 }));
+
+// GitHub's status crosses the hop from the GitHub part to the scenario: its commit list answers an unknown commit with
+// 422 (no commit found: the commit isn't the repository's) or 404 (the commit, or a repository the token can't see),
+// and only the 422 is said as notInRepo. Each release is a full commit sha with no run among those listed; no frame,
+// so no file's commits are asked.
+test('CI on a release\'s commit with no run listed: GitHub\'s 422 is notInRepo, its 404 unread', {timeout: 300000}, () => own({
+  settings: {[PKG.name]: {githubRepos: `${PROJECT}=${ORG}/api`}}
+}, async (rt, standIns, home) => {
+  const {noErrors} = callsOf(standIns);
+  setStore(home, aged());
+  const [GONE, HIDDEN] = ['ACME-API-11', 'ACME-API-12'];
+  const SHA = {[GONE]: '1'.repeat(40), [HIDDEN]: '2'.repeat(40)};
+  standIns.sentry.route = async (tool, args) => {
+    if (tool === 'find_organizations') return SENTRY.orgs();
+    if (tool === 'search_issues') return SENTRY.search([SENTRY.item(GONE, {title: 'TypeError: boom 11'}), SENTRY.item(HIDDEN, {title: 'TypeError: boom 12'})]);
+    return structured({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}, {key: 'release', value: SHA[args.issueId]}],
+      exceptions: [{stacktrace: {frames: []}}]}});
+  };
+  let made = 0;
+  standIns.linear.route = async (tool, args) => {
+    if (tool === 'get_team') return A.getTeamAnswer();
+    if (tool === 'list_issues') return A.listIssuesAnswer([]);
+    if (tool === 'save_issue') { made += 1; return A.saveIssueAnswer({id: `ENG-${20 + made}`, uuid: A.uuidOf(20 + made), title: args.title, description: args.description,
+      url: `https://linear.app/acme-example/issue/ENG-${20 + made}/sentry`}); }
+    throw new Error(`no ${tool} call is expected`);
+  };
+  // (GitHub's client's refusal text: "GET <url>: <status> <message> []")
+  const refused = (status, message, sha) => ({isError: true, content: [{type: 'text',
+    text: `failed to list commits: GET https://api.github.invalid/repos/${ORG}/api/commits?per_page=1&sha=${sha}: ${status} ${message} []`}]});
+  standIns.github.route = async (tool, args) => {
+    if (tool === 'actions_list' && args.method === 'list_workflow_runs') return {content: [{type: 'text', text: JSON.stringify({total_count: 0, workflow_runs: []})}]};
+    if (tool === 'list_commits' && args.sha === SHA[GONE]) return refused(422, `No commit found for SHA: ${args.sha}`, args.sha);
+    if (tool === 'list_commits' && args.sha === SHA[HIDDEN]) return refused(404, 'Not Found', args.sha);
+    throw new Error(`no ${tool} call is expected`);
+  };
+  const r = await rt.run({projects: [PROJECT]});
+  assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
+  const out = r.structuredContent;
+  const ciOf = (id) => out.issues.find((i) => i.shortId === id).ci;
+  assert.deepStrictEqual(ciOf(GONE), {state: 'notInRepo', repo: `${ORG}/api`, commit: SHA[GONE]});
+  assert.deepStrictEqual(ciOf(HIDDEN), {state: 'unread', repo: `${ORG}/api`, commit: SHA[HIDDEN]});
+  const sent = standIns.linear.calls.filter((c) => c.tool === 'save_issue').map((c) => c.args.description).join('\n');
+  assert.ok(sent.includes(`The latest event is from release \`1111111\`; it isn't a commit of \`${ORG}/api\`.`), sent);
+  assert.ok(sent.includes('The latest event is from release `2222222`; CI on that commit couldn\'t be checked.'), sent);
+  // one listing for the repository, one commit check for each commit
+  assert.deepStrictEqual(standIns.github.calls.map((c) => [c.tool, c.args.method || c.args.sha]).sort(),
+    [['actions_list', 'list_workflow_runs'], ['list_commits', SHA[GONE]], ['list_commits', SHA[HIDDEN]]].sort());
+  noErrors();
+}));
