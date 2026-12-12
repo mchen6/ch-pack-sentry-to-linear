@@ -1,0 +1,23 @@
+{
+  "name": "@countinghouse/ch-access-sentry",
+  "private": true,
+  "countinghouse": {
+    "role": "part",
+    "remotes": [
+      {
+        "name": "sentry",
+        "url": "https://mcp.sentry.dev/mcp",
+        "credential": {
+          "env": "SENTRY_TOKEN",
+          "header": "Authorization",
+          "scheme": "Sentry-Bearer"
+        },
+        "tools": [
+          "find_organizations",
+          "search_issues",
+          "get_issue_details"
+        ]
+      }
+    ]
+  }
+}
