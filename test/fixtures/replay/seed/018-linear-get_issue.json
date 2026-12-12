@@ -1,0 +1,20 @@
+{
+  "_recorded": {
+    "by": "testing/record.js",
+    "remote": "linear",
+    "tool": "get_issue"
+  },
+  "request": {
+    "arguments": {
+      "id": "00000000-0000-4000-a000-000000000002"
+    }
+  },
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"id\":\"ENG-41\",\"uuid\":\"00000000-0000-4000-a000-000000000002\",\"title\":\"Something else\",\"description\":\"https://acme-example.sentry.io/issues/ACME-API-2\",\"url\":\"https://linear.app/acme-example/issue/ENG-41/fixture\",\"teamId\":\"00000000-0000-4000-a000-000000000001\",\"statusType\":\"started\",\"createdAt\":\"2026-11-20T10:00:00Z\",\"archivedAt\":null,\"completedAt\":null,\"canceledAt\":null,\"attachments\":[]}"
+      }
+    ]
+  }
+}

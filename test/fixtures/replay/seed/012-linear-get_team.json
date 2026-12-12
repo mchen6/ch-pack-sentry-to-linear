@@ -1,0 +1,20 @@
+{
+  "_recorded": {
+    "by": "testing/record.js",
+    "remote": "linear",
+    "tool": "get_team"
+  },
+  "request": {
+    "arguments": {
+      "query": "ENG"
+    }
+  },
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"id\":\"00000000-0000-4000-a000-000000000001\",\"key\":\"ENG\"}"
+      }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "_recorded": {
+    "by": "testing/record.js",
+    "remote": "linear",
+    "tool": "save_comment"
+  },
+  "request": {
+    "arguments": {
+      "issueId": "00000000-0000-4000-a000-000000000002",
+      "body": "Added by countinghouse from Sentry; events through 2026-12-01\nNew events of ACME-API-2: 98 events from 2026-11-24 to 2026-12-01, 1 user affected (Sentry's counts); last seen 2026-12-01.\nSentry issue: https://acme-example.sentry.io/issues/ACME-API-2"
+    }
+  },
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"id\":\"00000000-0000-4000-a000-000000000004\"}"
+      }
+    ]
+  }
+}
