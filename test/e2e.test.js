@@ -646,7 +646,7 @@ test('a remote tool the part does not declare', {timeout: 300000}, () => own({
 // Under --moduleSettings a part whose required setting is unset is refused at load, and the scenario with it; under
 // a settings file, as a launcher starts the runtime, the part loads and the call is refused before anything runs.
 test('a required setting unset, under a settings file: the call is refused before any part or remote is called', {timeout: 300000}, () => own({
-  file: {'@countinghouse/ch-access-linear': {linearTeam: 'ENG'}}
+  file: {'@countinghouse/ch-access-sentry': {sentryOrg: ORG}}
 }, async (rt, standIns) => {
   assert.ok(rt.tools.includes('sentry_to_linear'), JSON.stringify(rt.tools));
   const r = await rt.run({projects: [PROJECT]});
