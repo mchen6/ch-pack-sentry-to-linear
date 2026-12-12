@@ -6,6 +6,7 @@
   "session": "S",
   "timeZone": "UTC",
   "fixtureDir": "/home/someone/fixture-app",
+  "fixtureCommit": "the full id of the fixture app commit this run expects",
   "markerPrefix": "run-",
   "settings": {},
   "sentry": {

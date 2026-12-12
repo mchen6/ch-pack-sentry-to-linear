@@ -11,7 +11,7 @@ const read = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examp
 
 test('the example config names every field the live deps read', () => {
   const c = read('config.example.json');
-  for (const k of ['home', 'record', 'sendLog', 'committedLog', 'session', 'timeZone', 'fixtureDir', 'markerPrefix', 'settings']) assert.ok(Object.hasOwn(c, k), k);
+  for (const k of ['home', 'record', 'sendLog', 'committedLog', 'session', 'timeZone', 'fixtureDir', 'fixtureCommit', 'markerPrefix', 'settings']) assert.ok(Object.hasOwn(c, k), k);
   assert.deepStrictEqual(Object.keys(c.sentry).sort(), ['dsns', 'keyFile']);
   assert.deepStrictEqual(Object.keys(c.sentry.dsns).sort(), ['a', 'b', 'c']);
   for (const k of ['team', 'otherTeam', 'readKeyFile', 'teamKeyFile', 'otherTeamFixture']) assert.ok(Object.hasOwn(c.linear, k), `linear.${k}`);

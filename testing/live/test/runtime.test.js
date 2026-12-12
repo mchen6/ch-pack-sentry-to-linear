@@ -16,7 +16,7 @@ const tokenOf = (name) => ['fake', name, 'token', 'Q'.repeat(24)].join('-');
 const structured = (body) => ({content: [{type: 'text', text: 'see structuredContent'}], structuredContent: body});
 const ORG = 'acme-example';
 
-async function withRun({keys}, fn) {
+async function withRun({keys, before = () => {}}, fn) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ch-p2-live-'));
   const standIns = {};
   let rt = null;
@@ -28,6 +28,7 @@ async function withRun({keys}, fn) {
       fs.writeFileSync(credentials[name], `${tokenOf(name)}\n`, {mode: 0o600});
     }
     const config = {sentryOrg: ORG, linearTeam: 'ENG', credentials};
+    before(path.join(home, 'rt'));
     rt = await startRun({home: path.join(home, 'rt'), config, originMap: Object.fromEntries(Object.entries(standIns).map(([n, s]) => [n, s.url]))});
     await fn(rt, standIns);
   } finally {
@@ -66,4 +67,15 @@ test('a run whose config names a key file that is missing is refused before the 
 
 test('a config naming a remote the package has no part for is refused', async () => {
   await assert.rejects(startRun({home: os.tmpdir(), config: {credentials: {other: '/x'}}}), /no part for remote other/);
+});
+
+test('each start copies exactly the packed files: what an earlier copy left in the home\'s packs is gone, and its module data is kept', {timeout: 180000}, async () => {
+  const put = (f) => { fs.mkdirSync(path.dirname(f), {recursive: true}); fs.writeFileSync(f, 'left'); };
+  const left = [['packs', 'ch-access-linear', 'lib', 'dropped.js'], ['packs', 'ch-step-dropped', 'package.json']];
+  const kept = ['module_data', '@countinghouse', 'ch-access-linear', 'data', 'kept.txt'];
+  await withRun({keys: ['sentry', 'linear'], before: (home) => { for (const f of [...left, kept]) put(path.join(home, ...f)); }}, async (rt) => {
+    for (const f of left) assert.strictEqual(fs.existsSync(path.join(rt.home, ...f)), false, f.join('/'));
+    assert.ok(fs.existsSync(path.join(rt.home, 'packs', 'ch-access-linear', 'package.json')));
+    assert.strictEqual(fs.readFileSync(path.join(rt.home, ...kept), 'utf8'), 'left');
+  });
 });

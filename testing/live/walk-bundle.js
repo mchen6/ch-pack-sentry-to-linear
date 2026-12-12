@@ -4,12 +4,15 @@
 // bin/ and lib/ in fixture/. Every file is listed; anything beyond the checkout, its modules and the fixture is refused,
 // as is any file named as one of the walk's key files.
 //
-//   node testing/live/walk-bundle.js --tag <tag> --fixture <fixture checkout> --out <new folder>
+//   node testing/live/walk-bundle.js --tag <tag> --fixture <fixture checkout> --fixture-commit <commit> --out <new folder>
+//
+// The fixture app must be at the commit named, with nothing changed: checked before anything is made.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 
+const {fixtureAt} = require('./fixture-at');
 const {KEY_FILES} = require('./walk-cli');
 
 const KEY_NAMES = Object.values(KEY_FILES);
@@ -65,12 +68,14 @@ function makeBundle(opts, io = {}) {
   }
 }
 
-function bundleIn({repo, tag, fixtureDir, out}, {run, tmpdir}) {
+function bundleIn({repo, tag, fixtureDir, fixtureCommit, out}, {run, tmpdir}) {
   if (fs.existsSync(out) && fs.readdirSync(out).length > 0) return no('the out folder is not new');
   const git = (dir, args, o = {}) => run('git', ['-C', dir, ...args], {encoding: 'utf8', ...o});
   const c = git(repo, ['rev-parse', '--verify', '--quiet', `${tag}^{commit}`]);
   if (c.status !== 0) return no(`the tag ${tag} is not a commit of the repository`);
   const commit = c.stdout.trim();
+  const at = fixtureAt({dir: fixtureDir, commit: fixtureCommit}, run);
+  if (at.why != null) return no(at.why);
   const ls = git(repo, ['ls-tree', '--name-only', commit]);
   if (ls.status !== 0) return no(`git ls-tree exited ${ls.status}`);
   const top = new Set(ls.stdout.split('\n').map((l) => l.trim()).filter(Boolean));
@@ -83,12 +88,6 @@ function bundleIn({repo, tag, fixtureDir, out}, {run, tmpdir}) {
   if (co.status !== 0) return no(`git checkout-index exited ${co.status}`);
   const npm = run('npm', ['ci'], {cwd: out, stdio: ['ignore', 'ignore', 'inherit'], shell: process.platform === 'win32'});
   if (npm.status !== 0) return no(`npm ci exited ${npm.status}`);
-  const st = git(fixtureDir, ['status', '--porcelain']);
-  if (st.status !== 0) return no(`git status in the fixture exited ${st.status}`);
-  if (st.stdout.trim() !== '') return no('the fixture has changes not committed');
-  const fh = git(fixtureDir, ['rev-parse', 'HEAD']);
-  if (fh.status !== 0) return no(`git rev-parse in the fixture exited ${fh.status}`);
-  const fixtureCommit = fh.stdout.trim();
   // the fixture's bin/ and lib/ as its commit holds them, through an index of its own: nothing its work tree holds
   // beyond the commit (an ignored file, say) comes in
   const tree = git(fixtureDir, ['ls-tree', '-r', fixtureCommit, '--', ...FIXTURE_PARTS]);
@@ -119,15 +118,15 @@ function bundleIn({repo, tag, fixtureDir, out}, {run, tmpdir}) {
 function main(argv, print = (t) => process.stdout.write(`${t}\n`)) {
   const o = {};
   for (let i = 0; i < argv.length; i += 2) {
-    const k = {'--tag': 'tag', '--fixture': 'fixtureDir', '--out': 'out'}[argv[i]];
+    const k = {'--tag': 'tag', '--fixture': 'fixtureDir', '--fixture-commit': 'fixtureCommit', '--out': 'out'}[argv[i]];
     if (k == null || argv[i + 1] == null) { o.bad = true; break; }
     o[k] = argv[i + 1];
   }
-  if (o.bad || o.tag == null || o.fixtureDir == null || o.out == null) {
-    print('Usage: node testing/live/walk-bundle.js --tag <tag> --fixture <fixture checkout> --out <new folder>');
+  if (o.bad || o.tag == null || o.fixtureDir == null || o.fixtureCommit == null || o.out == null) {
+    print('Usage: node testing/live/walk-bundle.js --tag <tag> --fixture <fixture checkout> --fixture-commit <commit> --out <new folder>');
     return 2;
   }
-  const r = makeBundle({repo: path.join(__dirname, '..', '..'), tag: o.tag, fixtureDir: path.resolve(o.fixtureDir), out: path.resolve(o.out)});
+  const r = makeBundle({repo: path.join(__dirname, '..', '..'), tag: o.tag, fixtureDir: path.resolve(o.fixtureDir), fixtureCommit: o.fixtureCommit, out: path.resolve(o.out)});
   if (!r.ok) { print(`Not made: ${r.why}.`); return 1; }
   for (const f of r.files) print(f);
   print(`Made ${path.resolve(o.out)}: ${r.files.length} files; the scenario at ${o.tag} (${r.commit}), the fixture at ${r.fixtureCommit}.`);

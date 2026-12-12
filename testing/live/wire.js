@@ -1,7 +1,7 @@
 'use strict';
 // The live deps, built from a run's config (a JSON file outside the repository: nothing account-specific is in code):
-//   {home, record, sendLog, committedLog, session, timeZone, fixtureDir, markerPrefix, settings,
-//    sentry: {keyFile, dsns: {a, b, c}} (the org and the projects are found at run time: resolve.js),
+//   {home, record, sendLog, committedLog, session, timeZone, fixtureDir, fixtureCommit (cli.js holds the fixture app to it),
+//    markerPrefix, settings, sentry: {keyFile, dsns: {a, b, c}} (the org and the projects are found at run time: resolve.js),
 //    linear: {team, readKeyFile, teamKeyFile, otherTeam, otherTeamFixture}}
 // The driver's reads go through the read-only Linear key and the Sentry key; only E11's refused calls use the team
 // key. A run starts the runtime in the driver's home with the row's Linear key (the team key, or the read-only key
