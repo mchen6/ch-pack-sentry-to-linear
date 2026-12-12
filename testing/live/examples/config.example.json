@@ -1,0 +1,22 @@
+{
+  "home": "/home/someone/ch-p2-live/home",
+  "record": "/home/someone/ch-p2-live/record.json",
+  "sendLog": "/home/someone/ch-p2-live/sends.md",
+  "committedLog": "/home/someone/notes/live-sends.md",
+  "session": "S",
+  "timeZone": "UTC",
+  "fixtureDir": "/home/someone/fixture-app",
+  "markerPrefix": "run-",
+  "settings": {},
+  "sentry": {
+    "keyFile": "/home/someone/keys/sentry-read",
+    "dsns": {"a": "/home/someone/keys/dsn-a", "b": "/home/someone/keys/dsn-b", "c": "/home/someone/keys/dsn-c"}
+  },
+  "linear": {
+    "team": "EXA",
+    "otherTeam": "EXB",
+    "readKeyFile": "/home/someone/keys/linear-read",
+    "teamKeyFile": "/home/someone/keys/linear-team",
+    "otherTeamFixture": "EXB-1"
+  }
+}

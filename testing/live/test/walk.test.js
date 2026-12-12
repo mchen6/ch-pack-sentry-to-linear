@@ -1,0 +1,99 @@
+'use strict';
+// The walk's rows. K2, the second run right after the first on the same issues: no write; the first run's creates
+// listed as earlier writes with the stored, cut url; and failed holding the storeYoung line or the dup line, nothing else.
+const test = require('node:test');
+const assert = require('node:assert');
+const {WALK} = require('../walk');
+const {failedText} = require('../../../lib/texts');
+
+const TEAM = 'a1b2c3d4-0000-4000-8000-0123456789ab';
+const answer = (over = {}) => ({issues: [], written: [], writtenEarlier: [], failed: [], mayHaveBeenMade: [], drafted: [], ...over});
+const full = (id) => `https://linear.app/acme-example/issue/${id}/sentry-api-7-typeerror-boom`;
+const cut = (id) => `https://linear.app/acme-example/issue/${id}`;
+const made = (id, shortId) => ({kind: 'create', shortId, identifier: id, linearId: `u-${id}`, teamId: TEAM, url: full(id)});
+const earlier = (id, shortId) => ({kind: 'create', shortId, identifier: id, linearId: `u-${id}`, url: cut(id), at: 1, text: 't'});
+const young = (shortId) => ({kind: 'comment', why: 'cap', cap: 'storeYoung', shortId, text: failedText({why: 'cap', cap: 'storeYoung'})});
+const dup = (shortId) => ({kind: 'create', why: 'dup', shortId, text: failedText({why: 'dup', kind: 'create'})});
+
+const first = answer({written: [made('EXA-7', 'API-1'), made('EXA-8', 'API-2')]});
+const pass = answer({writtenEarlier: [earlier('EXA-7', 'API-1'), earlier('EXA-8', 'API-2')], failed: [young('API-1')]});
+
+test('K2 passes with the earlier writes cut and the storeYoung line, or the dup line', () => {
+  assert.deepStrictEqual(WALK.K2.check({first, answer: pass}), []);
+  assert.deepStrictEqual(WALK.K2.check({first, answer: {...pass, failed: [dup('API-1')]}}), []);
+});
+
+test('K2 fails on any write, a missing or full earlier url, no failed line, or another line', () => {
+  const lines = (a) => WALK.K2.check({first, answer: a}).join('\n');
+  assert.match(lines({...pass, written: [made('EXA-9', 'API-3')]}), /the second run wrote 1/);
+  assert.match(lines({...pass, writtenEarlier: [earlier('EXA-7', 'API-1')]}), /EXA-8 is not listed as an earlier write with its stored, cut url/);
+  assert.match(lines({...pass, writtenEarlier: [earlier('EXA-7', 'API-1'), {...earlier('EXA-8', 'API-2'), url: full('EXA-8')}]}), /EXA-8 is not listed as an earlier write with its stored, cut url/);
+  assert.match(lines({...pass, failed: []}), /holds neither the storeYoung line nor the dup line/);
+  assert.match(lines({...pass, failed: [young('API-1'), {kind: 'comment', why: 'cap', cap: 'comments', shortId: 'API-2', text: failedText({why: 'cap', cap: 'comments'})}]}), /another failed line: comment cap comments/);
+  assert.match(lines({...pass, failed: [{...young('API-1'), text: 'other words'}]}), /another failed line/);
+});
+
+const SECRET = ['fake', 'walk', 'secret', '1'].join('-');
+const k1 = (over = {}) => ({answer: answer({written: [made('EXA-7', 'API-1')]}), secrets: [SECRET], sentryText: JSON.stringify({t: `x ${SECRET}`}),
+  after: {marked: [{id: 'EXA-7', title: 'Sentry API-1: x <secret>', description: 'Sentry\'s title:\n> x <secret>'}], searchHits: 0}, ...over});
+
+test('K1 passes on new issues, a masked secret and no comment decided', () => {
+  assert.deepStrictEqual(WALK.K1.check(k1()), []);
+});
+
+test('K1 fails on no create, a comment written, a raw value shown, or none masked', () => {
+  const lines = (c) => WALK.K1.check(c).join('\n');
+  assert.match(lines(k1({answer: answer(), after: {marked: []}})), /created no issue/);
+  assert.match(lines(k1({answer: answer({written: [made('EXA-7', 'API-1'), {kind: 'comment', shortId: 'API-2', identifier: 'EXA-3', linearId: 'u', teamId: TEAM, url: null}]})})), /wrote a comment/);
+  assert.match(lines(k1({after: {marked: [{id: 'EXA-7', title: 't', description: `> ${SECRET} <secret>`}]}})), /raw value is in the answer or in Linear/);
+  assert.match(lines(k1({after: {marked: [{id: 'EXA-7', title: 't', description: '> x'}]}})), /no new issue shows a masked value/);
+  assert.match(lines(k1({sentryText: '{}'})), /proves nothing/);
+});
+
+test('K1 fails when the first run decided a comment: an open match, or a comment in any list', () => {
+  const lines = (c) => WALK.K1.check(c).join('\n');
+  const openIssue = {shortId: 'API-2', link: 'l', linear: {match: {id: 'EXA-3', open: true}, possibleMatch: null}};
+  assert.match(lines(k1({answer: answer({written: [made('EXA-7', 'API-1')], issues: [openIssue], failed: [young('API-2')]})})), /the first run decided a comment/);
+  assert.match(lines(k1({answer: answer({written: [made('EXA-7', 'API-1')], mayHaveBeenMade: [{shortId: 'API-2', kind: 'comment', from: 'x'}]})})), /the first run decided a comment/);
+  assert.deepStrictEqual(WALK.K1.check(k1({answer: answer({written: [made('EXA-7', 'API-1')], issues: [{...openIssue, linear: {match: {id: 'EXA-3', open: false}, possibleMatch: null}}]})})), []);
+});
+
+const {raisedSecrets} = require('../walk');
+const shape = (line, secret) => ({line, secret});
+const SH = [shape('k1=aaaa', 'aaaa'), shape('k2=bbbb', 'bbbb'), shape('plain cccc', 'cccc')];
+const masks = (sh) => sh.line.includes('=');
+const tagsOf = (sh) => [`<${sh.line.split('=')[0]}>`];
+
+test('the walk\'s raw values are the secrets of the lines its raised entries hold that redact masks', () => {
+  const entries = [{n: 5, message: 'k1=aaaa | plain cccc'}, {n: 12, message: 'k2=bbbb'}];
+  assert.deepStrictEqual(raisedSecrets({entries, shapes: SH, masks, tagsOf}), {secrets: ['aaaa', 'bbbb'], tags: ['<k1>', '<k2>']});
+});
+
+test('the walk is refused when a raised entry holds no line redact masks, or no entry is raised', () => {
+  const entries = [{n: 5, message: 'k1=aaaa'}, {n: 12, message: 'plain cccc'}];
+  assert.deepStrictEqual(raisedSecrets({entries, shapes: SH, masks, tagsOf}), {refused: 'entry 12 of the walk\'s set holds no secret line that redact masks'});
+  assert.deepStrictEqual(raisedSecrets({entries: [], shapes: SH, masks, tagsOf}), {refused: 'the walk\'s set raises no entry'});
+});
+
+test('K1 fails when a search of the team finds a raw value', () => {
+  assert.match(WALK.K1.check(k1({after: {marked: k1().after.marked, searchHits: 2}})).join('\n'), /a search of the team for the values found 2 issues/);
+});
+
+test('K2 passes when the first run\'s url was not in Linear\'s shape and the earlier write lists it as no url', () => {
+  const odd = answer({written: [{...made('EXA-7', 'API-1'), url: null}, made('EXA-8', 'API-2')]});
+  const later = {...pass, writtenEarlier: [{...earlier('EXA-7', 'API-1'), url: null}, earlier('EXA-8', 'API-2')]};
+  assert.deepStrictEqual(WALK.K2.check({first: odd, answer: later}), []);
+  assert.match(WALK.K2.check({first: odd, answer: {...later, writtenEarlier: [earlier('EXA-7', 'API-1'), earlier('EXA-8', 'API-2')]}}).join('\n'), /EXA-7 is not listed as an earlier write with its stored, cut url/);
+});
+
+test('K2 fails when no earlier write has a link to open', () => {
+  const odd = answer({written: [{...made('EXA-7', 'API-1'), url: null}]});
+  const later = {...pass, writtenEarlier: [{...earlier('EXA-7', 'API-1'), url: null}]};
+  assert.deepStrictEqual(WALK.K2.check({first: odd, answer: later}), ['no earlier write has a link to open']);
+  assert.deepStrictEqual(WALK.K2.check({first: answer(), answer: {...pass, writtenEarlier: []}}), ['no earlier write has a link to open']);
+});
+
+test('the walk\'s tags are the masked kinds of the lines its raised entries hold, each once, in order, and follow the entries', () => {
+  assert.deepStrictEqual(raisedSecrets({entries: [{n: 5, message: 'k2=bbbb k1=aaaa'}, {n: 12, message: 'k1=aaaa'}], shapes: SH, masks, tagsOf}).tags, ['<k1>', '<k2>']);
+  assert.deepStrictEqual(raisedSecrets({entries: [{n: 7, message: 'k2=bbbb'}], shapes: SH, masks, tagsOf}).tags, ['<k2>']);
+});

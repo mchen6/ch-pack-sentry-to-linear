@@ -1,0 +1,8 @@
+{
+  "id": "example-walk",
+  "walk": true,
+  "rows": [
+    {"row": "K1", "runId": "walk-example", "project": "b", "raise": {"set": "e9", "only": [5, 12], "project": "b"}, "newIssues": 2, "creates": 2, "comments": 0},
+    {"row": "K2", "again": true, "runId": "walk-example", "project": "b", "newIssues": 0, "creates": 0, "comments": 0}
+  ]
+}
