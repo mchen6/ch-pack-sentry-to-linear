@@ -294,6 +294,19 @@ test('no GitHub token, though the GitHub part made no call (every issue noFiles)
   assert.deepStrictEqual(states, [{state: 'off'}, {state: 'off'}]);
 });
 
+test('no GitHub key allowed, though the GitHub part made no call: each CI part is unread, and the run says notAllowed for the caller to decide', async () => {
+  const c = ctxOf({runs: () => refusal('REMOTE_CREDENTIAL_NOT_ALLOWED')});
+  const {states, off, notAllowed, ciRead} = await run(c.ctx, [issue(1), issue(2)], [{state: 'noFiles'}, {state: 'noFiles'}]);
+  assert.deepStrictEqual([off, notAllowed, ciRead], [false, true, false]);
+  assert.deepStrictEqual(states.map((s) => s.state), ['unread', 'unread']);
+});
+
+test('a GitHub part notAllowed: its CI part is notAllowed, and no CI call is made', async () => {
+  const {state, log} = await one({}, {github: {state: 'notAllowed'}});
+  assert.deepStrictEqual(state, {state: 'notAllowed'});
+  assert.strictEqual(log.length, 0);
+});
+
 test('another refusal of listRuns is no run-wide off: that issue is unread', async () => {
   const {state, off} = await one({runs: () => refusal('REMOTE_FAILED')});
   assert.deepStrictEqual(state, {state: 'unread', repo: REPO, commit: COMMIT});

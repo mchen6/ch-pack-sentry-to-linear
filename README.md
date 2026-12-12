@@ -12,7 +12,7 @@ Reads the unresolved Sentry issues seen in the last 1 to 30 days (7 if not given
 
 Pack 2 calls ch-access-sentry and ch-access-linear: their READMEs say which key each needs and how narrow it can be. Name the team in linearTeam, and the organization in sentryOrg unless your Sentry key can see only one.
 
-To name the likely commits and read CI on a release's commit, pack 2 also calls ch-access-github, which is optional: its README says which token it needs. Give each Sentry project's repository in the githubRepos setting, for example `acme-api=acme-example/api; web=acme-example/web:src`. Without a GitHub token, pack 2 still runs, and no commit or CI is checked.
+To name the likely commits and read CI on a release's commit, pack 2 also calls ch-access-github, which is optional: its README says which token it needs. Give each Sentry project's repository in the githubRepos setting, for example `acme-api=acme-example/api; web=acme-example/web:src`. Without a GitHub token, or when no GitHub key is allowed for its calls (none is set up for them, or the one set up is for something else), pack 2 still runs, no commit or CI is checked, and the summary says which.
 
 A GitHub repository named like an IP address (such as `acme-example/10.0.0.1`) can't be named in a Linear issue, so every write for its Sentry project is refused until another repository is given for that project.
 
