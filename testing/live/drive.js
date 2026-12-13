@@ -44,7 +44,8 @@ async function blockGates(block, deps, record) {
     if (why != null) return why;
   }
   const now = deps.now();
-  const start = G.blockStart({lastCreateAt: lastCreateAt(record), now});
+  // (a warm-up whose rows create nothing adds nothing to the window, so it needs no wait after the last create)
+  const start = block.warmUp && block.rows.every((r) => r.creates === 0) ? null : G.blockStart({lastCreateAt: lastCreateAt(record), now});
   if (start != null) return start;
   const inWindow = await deps.reads.windowCreates();
   if (block.expectedInWindow != null) {

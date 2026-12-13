@@ -96,6 +96,16 @@ for (const [name, over, block, why] of [
   });
 }
 
+test('a warm-up that creates nothing starts within 24 h 10 min of the last create; one that creates doesn\'t, nor any other block', async () => {
+  const over = {store: null, seed: {id: 'EXA-3', comments: []}, record: {v: 1, sets: {}, creates: [{run: 'x', at: new Date(NOW - HOUR).toISOString()}]}};
+  const W0 = {row: 'W0', runId: 'w0-1222', project: 'web', raise: null, events: 0, newIssues: 0, creates: 0, comments: 0, seeds: {seed: 'EXA-3'}};
+  const of = async (block, w = over) => (await runBlock({id: 'w', ...block}, {...world(w).deps, dry: true})).refused;
+  assert.strictEqual(await of({warmUp: true, rows: [W0]}), undefined);
+  assert.match(await of({warmUp: true, rows: [W0, {...W0, creates: 1}]}), /24 h 10 min/);
+  assert.match(await of({warmUp: true, rows: [(({creates, ...rest}) => rest)(W0)]}), /24 h 10 min/);
+  assert.match(await of({rows: [W0]}, {...over, store: 48 * HOUR}), /24 h 10 min/);
+});
+
 test('the warm-up block needs a store with no first time, and runs its row on the seed', async () => {
   const W0 = {row: 'W0', runId: 'w0-1222', project: 'web', raise: {set: 'labelled', only: [4]}, events: 1, newIssues: 0, creates: 0, comments: 0, seeds: {seed: 'EXA-3'}};
   const answer = empty({issues: [{shortId: 'WEB-4', linear: {match: {id: 'EXA-3', open: true}, possibleMatch: null}}], failed: [{kind: 'comment', why: 'cap', cap: 'storeYoung', shortId: 'WEB-4', text: 't'}]});
