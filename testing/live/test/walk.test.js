@@ -34,11 +34,33 @@ test('K2 fails on any write, a missing or full earlier url, no failed line, or a
 });
 
 const SECRET = ['fake', 'walk', 'secret', '1'].join('-');
-const k1 = (over = {}) => ({answer: answer({written: [made('EXA-7', 'API-1')]}), secrets: [SECRET], sentryText: JSON.stringify({t: `x ${SECRET}`}),
+const k1 = (over = {}) => ({raised: 1, answer: answer({written: [made('EXA-7', 'API-1')]}), secrets: [SECRET], sentryText: JSON.stringify({t: `x ${SECRET}`}),
   after: {marked: [{id: 'EXA-7', title: 'Sentry API-1: x <secret>', description: 'Sentry\'s title:\n```\nx <secret>\n```'}], searchHits: 0}, ...over});
 
 test('K1 passes on new issues, a masked secret and no comment decided', () => {
   assert.deepStrictEqual(WALK.K1.check(k1()), []);
+});
+
+test('K1 fails with fewer new issues than errors raised, and says both numbers and each error without one, with the answer\'s line for it', () => {
+  const sentry = (...ids) => JSON.stringify({issues: ids.map((shortId) => ({shortId, title: `x ${SECRET}`}))});
+  const two = (over) => WALK.K1.check(k1({raised: 2, sentryText: sentry('API-1', 'API-2'), ...over}));
+  const written = [made('EXA-7', 'API-1')];
+  for (const k of ['failed', 'drafted', 'mayHaveBeenMade']) {
+    assert.deepStrictEqual(two({answer: answer({written, [k]: [{shortId: 'API-2', text: `the line of ${k}`}]})}), [`Linear shows 1 new issue for the 2 errors raised. Without one: API-2 (the line of ${k}).`]);
+  }
+  assert.deepStrictEqual(two({}), ['Linear shows 1 new issue for the 2 errors raised. Without one: API-2 (the pack\'s answer doesn\'t name it).']);
+  assert.deepStrictEqual(two({sentryText: sentry('API-1')}), ['Linear shows 1 new issue for the 2 errors raised. Sentry\'s search lists only 1 of them.']);
+  assert.ok(two({answer: answer(), after: {marked: [], searchHits: 0}}).includes('Linear shows 0 new issues for the 2 errors raised. Without one: API-1 (the pack\'s answer doesn\'t name it), API-2 (the pack\'s answer doesn\'t name it).'));
+  const {marked} = k1().after;
+  const what = 'Linear couldn\'t be read for it';
+  assert.deepStrictEqual(two({answer: answer({written, coverage: {notChecked: [{shortId: 'API-2', what}]}})}), [`Linear shows 1 new issue for the 2 errors raised. Without one: API-2 (${what}).`]);
+  // (an error has one when Linear shows it, whatever the answer says of it; API-1 isn't API-12)
+  const unsure = answer({mayHaveBeenMade: [{kind: 'create', shortId: 'API-1', text: 'not confirmed'}], drafted: [{shortId: 'API-12', text: 'writing stopped'}]});
+  assert.ok(two({answer: unsure, sentryText: sentry('API-1', 'API-12')}).includes('Linear shows 1 new issue for the 2 errors raised. Without one: API-12 (writing stopped).'));
+  assert.ok(two({answer: unsure, sentryText: sentry('API-1', 'API-12'), after: {marked: [{...marked[0], title: `Sentry API-12: ${marked[0].title}`}], searchHits: 0}})
+    .includes('Linear shows 1 new issue for the 2 errors raised. Without one: API-1 (not confirmed).'));
+  assert.ok(two({answer: answer({written: [...written, made('EXA-8', 'API-2')]})}).includes('Linear shows 1 new issue for the 2 errors raised. Without one: API-2 (the pack\'s answer doesn\'t name it).'));
+  assert.ok(WALK.K1.check(k1({after: {marked: [marked[0], marked[0]], searchHits: 0}})).includes('Linear shows 2 new issues for the 1 error raised.'));
 });
 
 test('K1 fails on no create, a comment written, a raw value shown, or none masked', () => {

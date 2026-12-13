@@ -203,24 +203,29 @@ test('a walk block runs in a fresh home only: K1, then K2 the same run again at 
   assert.match((await runBlock({id: 'w', walk: true, rows: [K1, K2]}, warm.deps)).refused, /the walk runs only in a fresh home/);
   const {deps} = world({store: null, answers: [first, second]});
   deps.secrets = (row) => { assert.strictEqual(row.row, 'K1'); return {secrets: [secret]}; };
-  deps.reads.openMatches = async () => ({issues: 0, open: 0, undecided: 0});
+  let raised = 0;
+  deps.reads.openMatches = async () => ({issues: raised, open: 0, undecided: 0});
   deps.reads.sentryText = async () => JSON.stringify({t: secret});
   deps.reads.searchHits = async () => 0;
   const run = deps.run;
-  deps.run = async (row) => { const a = await run(row); deps.reads.marked = async () => [{id: 'EXA-9', title: 'Sentry WEB-1: x', description: '> x <secret>'}]; return a; };
+  deps.run = async (row) => { const a = await run(row); raised = 1; deps.reads.marked = async () => [{id: 'EXA-9', title: 'Sentry WEB-1: x', description: '> x <secret>'}]; return a; };
   const out = await runBlock({id: 'w', walk: true, rows: [K1, K2]}, deps);
   assert.strictEqual(out.refused, undefined);
   assert.deepStrictEqual(out.rows.map((r) => [r.row, r.failures]), [['K1', []], ['K2', []]]);
 });
 
-test('a walk block is refused while the project\'s day holds an issue with an open Linear match, or one whose match is undecided', async () => {
+test('a walk block is refused while the project\'s day holds any issue: one with an open Linear match or an undecided one named as such, else their number', async () => {
   const K1 = {row: 'K1', runId: 'walk-1231', project: 'b', raise: {set: 'walk'}, newIssues: 1, creates: 1, comments: 0};
-  for (const [m, re] of [[{issues: 3, open: 1, undecided: 0}, /1 issue of the walk's project in the window has an open Linear issue holding its link: close or archive it in the team first/],
-    [{issues: 3, open: 2, undecided: 0}, /2 issues of the walk's project in the window have an open Linear issue holding their link: close or archive them in the team first/],
-    [{issues: 3, open: 0, undecided: 1}, /Linear's match for 1 issue of the walk's project in the window couldn't be decided/]]) {
-    const {deps} = world({store: null});
+  for (const [m, re] of [[{issues: 3, open: 1, undecided: 0}, /^1 issue of the walk's project in the window has an open Linear issue holding its link$/],
+    [{issues: 3, open: 2, undecided: 0}, /^2 issues of the walk's project in the window have an open Linear issue holding their link$/],
+    [{issues: 3, open: 0, undecided: 1}, /^Linear's match for 1 issue of the walk's project in the window couldn't be decided$/],
+    [{issues: 2, open: 0, undecided: 0}, /^Sentry already lists 2 errors from the last 24 hours in the walk's project$/],
+    [{issues: 1, open: 0, undecided: 0}, /^Sentry already lists 1 error from the last 24 hours in the walk's project$/],
+    [{issues: 11, open: 0, undecided: 0}, /^Sentry already lists more than 10 errors from the last 24 hours in the walk's project$/]]) {
+    const {deps, events} = world({store: null});
     deps.reads.openMatches = async (project) => { assert.strictEqual(project, 'b'); return m; };
     assert.match((await runBlock({id: 'w', walk: true, rows: [K1]}, deps)).refused, re);
+    assert.ok(!events.some((e) => String(e).startsWith('raise')));
   }
 });
 
@@ -234,12 +239,12 @@ test('K1 is refused before its raise when its raised entries hold no secret line
   assert.ok(!events.some((e) => String(e).startsWith('raise')));
 });
 
-test('each row\'s answer goes to the deps\' seen, when given, after its check', async () => {
+test('each row\'s answer and its run\'s issues as Linear shows them go to the deps\' seen, when given, after its check', async () => {
   const first = empty({written: [created('WEB-1', 'EXA-9')]});
   const {deps} = world({answers: [first]});
   const seen = [];
-  deps.seen = (row, answer) => seen.push([row, answer.written.length]);
+  deps.seen = (row, answer, issues) => seen.push([row, answer.written.length, issues.map((i) => typeof i.description)]);
   const out = await runBlock({id: 'b', rows: [E1]}, deps);
   assert.deepStrictEqual(out.rows.map((r) => r.row), ['E1']);
-  assert.deepStrictEqual(seen, [['E1', 1]]);
+  assert.deepStrictEqual(seen, [['E1', 1, ['string']]]);
 });

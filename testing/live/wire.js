@@ -22,7 +22,7 @@ const WAIT_EVERY_MS = 20000;
 const REDACT = require(path.join(path.dirname(require.resolve('@countinghouse/ch-step-redact/package.json', {paths: [path.join(__dirname, '..', '..')]})), 'lib', 'rules.js'));
 const masked = (shape) => !JSON.stringify(REDACT.redactLines([shape.line]).lines).includes(JSON.stringify(shape.secret).slice(1, -1));
 // the kinds redact shows a line's values as: each tag in the redacted line that the line did not already hold, in order
-const TAG_WORD = /<[A-Za-z]+>/g;
+const TAG_WORD = /<[A-Za-z][A-Za-z0-9]*>/g;
 const tagsOf = (shape) => {
   const held = new Set(shape.line.match(TAG_WORD) || []);
   const out = [];

@@ -28,7 +28,7 @@
   "noLink": "The second run's answer listed no earlier write with a link to open.",
   "sendLines": "Send these lines back:\n{lines}",
   "passed": "Walk passed.",
-  "failed": "Walk failed. Send this whole output back.",
+  "failed": "Walk failed. Send this whole output back, and don't run the walk again until you hear from us.",
   "cleanup": "Now, whatever the result, run: {command}",
   "hidden": "<hidden>",
   "interrupted": "Stopped: the walk was interrupted."

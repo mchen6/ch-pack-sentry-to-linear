@@ -53,12 +53,14 @@ function linkSet({record, set}) {
   return used == null ? null : `link set ${set} was used by run ${used.run}`;
 }
 
-// the walk's first run decides no comment: no issue of its project's window has an open Linear issue holding its link,
-// and none whose match can't be decided
-function walkClear({open, undecided}) {
+// the walk's first run files its own errors and no other's, and decides no comment: its project's window holds no issue
+// (issues: as the pack's own search lists them, up to READ_CAP + 1; one with an open Linear issue holding its link, or
+// whose match can't be decided, is said first)
+function walkClear({issues, open, undecided}) {
   const of = (n) => `${n} issue${n === 1 ? '' : 's'} of the walk's project in the window`;
-  if (open > 0) return `${of(open)} ${open === 1 ? 'has' : 'have'} an open Linear issue holding ${open === 1 ? 'its' : 'their'} link: close or archive ${open === 1 ? 'it' : 'them'} in the team first`;
-  if (undecided > 0) return `Linear's match for ${of(undecided)} couldn't be decided: run the walk again later`;
+  if (open > 0) return `${of(open)} ${open === 1 ? 'has' : 'have'} an open Linear issue holding ${open === 1 ? 'its' : 'their'} link`;
+  if (undecided > 0) return `Linear's match for ${of(undecided)} couldn't be decided`;
+  if (issues > 0) return `Sentry already lists ${issues > READ_CAP ? `more than ${READ_CAP}` : issues} error${issues === 1 ? '' : 's'} from the last 24 hours in the walk's project`;
   return null;
 }
 

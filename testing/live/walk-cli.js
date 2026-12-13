@@ -62,7 +62,7 @@ const homeFresh = (home) => !fs.existsSync(home) || (fs.statSync(home).isDirecto
 const pad = (n) => String(n).padStart(2, '0');
 const defaultRunId = (d) => `walk-${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 
-// the clean-up the last line names: the walk user removed with everything in its home, or on Windows the walk's folders
+// the clean-up the walk names at its end: the walk user removed with everything in its home, or on Windows the walk's folders
 function cleanupOf({platform, home, keysDir, bundle, walkDir}) {
   if (platform !== 'win32') return `sudo userdel -r ${USER}`;
   return `Remove-Item -Recurse -Force ${[home, walkDir, keysDir, bundle].map((p) => `'${p}'`).join(', ')}`;
@@ -88,11 +88,12 @@ function sayer({texts, guard, print, mask = (t) => t, raw = []}) {
   };
 }
 
-// mask(text): each value of values() (the longest first) shown as the placeholder
+// mask(text): each value of values() (the longest first) shown as the placeholder, in capitals too (a Sentry short id
+// holds its project's name so)
 function maskOf(values, placeholder) {
   return (text) => {
     let out = String(text);
-    for (const v of values().filter((x) => typeof x === 'string' && x.length >= HIDE_MIN).sort((a, b) => b.length - a.length)) out = out.split(v).join(placeholder);
+    for (const v of values().filter((x) => typeof x === 'string' && x.length >= HIDE_MIN).sort((a, b) => b.length - a.length)) out = out.replace(new RegExp(v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), () => placeholder);
     return out;
   };
 }
@@ -104,7 +105,7 @@ async function main(argv, {print = (t) => process.stdout.write(`${t}\n`), platfo
   const texts = require('./walk-texts.json');
   const plain = sayer({texts, guard: {check: (t) => t}, print});
   // (the walk runs on Linux, or on Windows in a new home folder)
-  if (platform !== 'linux' && platform !== 'win32') { plain('notOnThisSystem'); return 1; }
+  if (platform !== 'linux' && platform !== 'win32') { plain('notOnThisSystem'); plain('failed'); return 1; }
   const o = parseArgs(argv, platform);
   const keysDir = o.keysDir != null ? path.resolve(o.keysDir) : null;
   const walkDir = keysDir != null ? path.join(path.dirname(keysDir), 'walk-run') : null;
@@ -113,12 +114,12 @@ async function main(argv, {print = (t) => process.stdout.write(`${t}\n`), platfo
   const cl = platform !== 'win32' || o.home != null ? chLocal({home: o.home != null ? path.resolve(o.home) : null, platform}) : null;
   // (on Windows the clean-up names the walk's folders: none without the home and the key folder)
   const cleanup = cl != null && (platform !== 'win32' || keysDir != null) ? cleanupOf({platform, home: cl.home, keysDir, bundle, walkDir}) : null;
-  const end = () => { plain('failed'); if (cleanup != null) plain('cleanup', {command: cleanup}); };
+  const end = () => { if (cleanup != null) plain('cleanup', {command: cleanup}); plain('failed'); };
   if (o.problem != null) { plain(o.problem); end(); return 2; }
   if (onInterrupt != null) {
     onInterrupt(async () => {
-      await cl.stopAll().catch(() => {});
       plain('interrupted');
+      await cl.stopAll().catch(() => {});
       end();
     });
   }
@@ -169,20 +170,31 @@ async function walk(o, {texts, print, cl, bundle, keysDir, walkDir, cleanup, mod
     addCredential: (module, k) => cl.addCredential(module, key(k)),
     setSetting: (module, name, value) => cl.setSetting(module, name, value, mask),
     block: (deps, block, seen) => m.runBlock(block, {...deps, seen}),
-    tags: () => {
+    tags: (issues) => {
       // (a refused check, or one naming no masked kind, stops the walk: the line would name nothing to look for)
       const r = wired.deps.secrets(walkBlock(runId).rows[0]);
       if (r.refused != null) throw new Error(r.refused);
       if (!Array.isArray(r.tags) || r.tags.length === 0) throw new Error('the raised entries show no masked kind');
-      return r.tags.join(', ');
+      // (Sentry's title is cut, so a tag past the cut is in no issue: the line names those the issues show)
+      const shown = r.tags.filter((t) => issues.some((i) => `${i.title}\n${i.description}`.includes(t)));
+      if (shown.length === 0) throw new Error('the new issues show no masked kind');
+      return shown.join(', ');
     },
     sendLines: () => { try { return fs.readFileSync(path.join(walkDir, 'sends.md'), 'utf8').trim().split('\n'); } catch { return []; } },
   });
 }
 
+// the first interrupt stops the walk and then ends it; one more while it stops does nothing, so its last lines are said
+function interrupts(on, exit) {
+  return (stop) => {
+    let stopping = false;
+    on(() => { if (!stopping) { stopping = true; stop().finally(exit); } });
+  };
+}
+
 if (require.main === module) {
-  main(process.argv.slice(2), {onInterrupt: (stop) => process.once('SIGINT', () => { stop().finally(() => process.exit(130)); })})
+  main(process.argv.slice(2), {onInterrupt: interrupts((f) => process.on('SIGINT', f), () => process.exit(130))})
     .then((code) => { process.exitCode = code; });
 }
 
-module.exports = {parseArgs, checkUser, checkKeys, homeFresh, defaultRunId, cleanupOf, markerPrefixOf, sayer, maskOf, KEY_FILES, main, walk};
+module.exports = {parseArgs, checkUser, checkKeys, homeFresh, defaultRunId, cleanupOf, markerPrefixOf, sayer, maskOf, interrupts, KEY_FILES, main, walk};
