@@ -54,6 +54,18 @@ test('a row runs in order: pre-checks, a log line, the raise, the wait, a log li
   assert.deepStrictEqual(w.record.creates, [{run: 'e1-1226', at: new Date(NOW).toISOString()}]);
 });
 
+test('the run\'s issues are read after it with the ones its answer created only when a raised title can lose the marker', async () => {
+  for (const [lost, want] of [[true, ['EXA-9']], [false, []]]) {
+    const {deps} = world({answers: [empty({issues: [{shortId: 'WEB-1', link: 'l', linear: {match: null, possibleMatch: null}}], written: [created('WEB-1', 'EXA-9')]})]});
+    const asked = [];
+    const {marked} = deps.reads;
+    deps.reads.marked = async (...a) => { asked.push(a); return marked(); };
+    deps.raise = async () => ({sent: 1, at: new Date(NOW).toISOString(), lines: [], lost});
+    await runBlock({id: 'b1', expectedInWindow: 0, rows: [E1]}, deps);
+    assert.deepStrictEqual(asked, [['mk-e1-1226', []], ['mk-e1-1226', want]]);
+  }
+});
+
 test('a row\'s failures come back as its check gives them', async () => {
   const {deps} = world({answers: [empty()]});
   const out = await runBlock({id: 'b1', expectedInWindow: 0, rows: [E1]}, deps);
@@ -83,6 +95,21 @@ for (const [name, over, block, why] of [
     assert.deepStrictEqual(events, []);
   });
 }
+
+test('a warm-up of W0 rows that plan no create starts within 24 h 10 min of the last create; one with any other row doesn\'t, nor any other block', async () => {
+  const over = {store: null, seed: {id: 'EXA-3', comments: []}, record: {v: 1, sets: {}, creates: [{run: 'x', at: new Date(NOW - HOUR).toISOString()}]}};
+  const W0 = {row: 'W0', runId: 'w0-1222', project: 'web', raise: null, events: 0, newIssues: 0, creates: 0, comments: 0, seeds: {seed: 'EXA-3'}};
+  const of = async (block, w = over) => (await runBlock({id: 'w', ...block}, {...world(w).deps, dry: true})).refused;
+  assert.strictEqual(await of({warmUp: true, rows: [W0]}), undefined);
+  assert.match(await of({warmUp: true, rows: [W0, {...W0, creates: 1}]}), /24 h 10 min/);
+  assert.match(await of({warmUp: true, rows: [(({creates, ...rest}) => rest)(W0)]}), /24 h 10 min/);
+  for (const row of ['E1', 'E7']) assert.match(await of({warmUp: true, rows: [W0, {...W0, row}]}), /24 h 10 min/, row);
+  assert.match(await of({warmUp: true, rows: []}), /24 h 10 min/);
+  assert.match(await of({rows: [W0]}, {...over, store: 48 * HOUR}), /24 h 10 min/);
+  const w = world(over);
+  w.deps.reads.openMatches = async () => ({issues: 0, open: 0, undecided: 0});
+  assert.match((await runBlock({id: 'w', walk: true, rows: [W0]}, {...w.deps, dry: true})).refused, /24 h 10 min/);
+});
 
 test('the warm-up block needs a store with no first time, and runs its row on the seed', async () => {
   const W0 = {row: 'W0', runId: 'w0-1222', project: 'web', raise: {set: 'labelled', only: [4]}, events: 1, newIssues: 0, creates: 0, comments: 0, seeds: {seed: 'EXA-3'}};

@@ -33,11 +33,12 @@ async function windowCreates(call, team, now) {
   return onePage(await call('list_issues', windowArgs(team, now)), 'issues', 'the window\'s creates').length;
 }
 
-// the window's issues whose title holds the marker as a whole word (mk-r1 is not mk-r10's)
-async function marked(call, team, marker, now) {
+// the run's issues in the window: the title holds the marker as a whole word (mk-r1 is not mk-r10's), or the run's
+// answer created it (`made`, its ids, given only when a raised title can have lost the marker)
+async function marked(call, team, marker, now, made = []) {
   const items = onePage(await call('list_issues', windowArgs(team, now)), 'issues', 'the run\'s issues');
   const word = new RegExp(`(^|[^a-z0-9-])${marker.replace(/[^a-z0-9-]/g, '')}($|[^a-z0-9-])`);
-  return items.filter((i) => typeof i.title === 'string' && word.test(i.title));
+  return items.filter((i) => (typeof i.title === 'string' && word.test(i.title)) || made.includes(i.id));
 }
 
 // every issue of a team (archived included): its id, updatedAt and comment count, in the list's order

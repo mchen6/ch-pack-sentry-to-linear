@@ -37,12 +37,45 @@ test('the wait ends once Sentry lists the raised issues as seen since the raise,
   await assert.rejects(L.waitFor({seen: async () => 0, want: 1, sleep: async () => {}, tries: 3, every: 1}), /Sentry listed 0 of the 1 raised issues/);
 });
 
-test('the issues seen since the raise are counted from the project\'s own query', async () => {
-  const at = '2026-12-26T18:00:00.000Z';
-  const {call, calls} = fake(() => ({isError: false, json: [], structured: {issues: [{lastSeen: '2026-12-26T18:00:03Z'}, {lastSeen: '2026-12-26T17:00:00Z'}, {lastSeen: 'x'}]}}));
-  assert.strictEqual(await L.seenSince(call, {org: 'acme-example', project: 'web', since: at}), 1);
-  assert.strictEqual(calls[0].tool, 'search_issues');
-  assert.strictEqual(calls[0].args.query, 'is:unresolved project:web lastSeen:-1d');
+// Sentry gives an issue's last event in whole seconds; the raise's time has milliseconds
+test('the issues counted after a raise are last seen in its second or later and carry the run\'s marker, from the project\'s own query', async () => {
+  const marker = 'ch-e2e-e1-1226';
+  const of = (title, lastSeen) => ({title, lastSeen});
+  const rows = [
+    ['in the raise\'s own second', of(`Error: boom [${marker}]`, '2026-12-26T18:00:00Z'), 1],
+    ['later', of(`Error: boom [${marker}]`, '2026-12-26T18:00:03Z'), 1],
+    ['in the second before', of(`Error: boom [${marker}]`, '2026-12-26T17:59:59Z'), 0],
+    ['in the same second, without the marker', of('Error: boom', '2026-12-26T18:00:00Z'), 0],
+    ['later, with another run\'s marker', of(`Error: boom [${marker}0]`, '2026-12-26T18:00:03Z'), 0],
+    ['later, its title cut, so the marker can\'t be told', of('Error: a long one ch-e2...', '2026-12-26T18:00:03Z'), 1],
+    ['later, the first line of a raised message with a line break', of('Error: first line', '2026-12-26T18:00:03Z'), 1],
+    ['the same, a message event', of('first line', '2026-12-26T18:00:03Z'), 1],
+    ['later, that line inside another title', of('Error: not the first line', '2026-12-26T18:00:03Z'), 0],
+    ['before, the first line of a raised message with a line break', of('Error: first line', '2026-12-26T17:59:59Z'), 0],
+    ['no time', of(`Error: boom [${marker}]`, 'x'), 0],
+    ['no title', of(undefined, '2026-12-26T18:00:03Z'), 0]
+  ];
+  for (const [what, issue, want] of rows) {
+    const {call, calls} = fake(() => ({isError: false, json: [], structured: {issues: [issue]}}));
+    assert.strictEqual(await L.seenSince(call, {org: 'acme-example', project: 'web', since: '2026-12-26T18:00:00.812Z', marker, lines: ['first line']}), want, what);
+    assert.strictEqual(calls[0].tool, 'search_issues');
+    assert.strictEqual(calls[0].args.query, 'is:unresolved project:web lastSeen:-1d');
+  }
+});
+
+test('of the raised messages, only one with a line break gives a first line its title is told by', () => {
+  const of = (message) => ({spec: {message}});
+  assert.deepStrictEqual(L.firstLines([of('one line'), of('# Heading\n> quote'), of('first line\r\nsecond'), of('a \rb'), {spec: {}}]), ['# Heading', 'first line', 'a']);
+});
+
+test('a raised title can lose the marker when its message has a line break, or when it is longer than the report shows', () => {
+  const of = (message, type) => [{spec: {message, ...(type != null ? {type} : {})}}];
+  assert.strictEqual(L.losesMarker(of('fixture e1 error 1', 'RangeError'), 'mk-e1-1226'), false);
+  assert.strictEqual(L.losesMarker(of('one\ntwo', 'Error'), 'mk'), true);
+  // ("Error: " and " [mk]" are 12 characters)
+  assert.deepStrictEqual([68, 69].map((n) => L.losesMarker(of('x'.repeat(n), 'Error'), 'mk')), [false, true]);
+  assert.deepStrictEqual([75, 76].map((n) => L.losesMarker(of('x'.repeat(n)), 'mk')), [false, true]);
+  assert.strictEqual(L.losesMarker([...of('short'), ...of('one\ntwo')], 'mk'), true);
 });
 
 test('a search hit counts only an issue that holds the raw value', async () => {

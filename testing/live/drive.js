@@ -44,7 +44,9 @@ async function blockGates(block, deps, record) {
     if (why != null) return why;
   }
   const now = deps.now();
-  const start = G.blockStart({lastCreateAt: lastCreateAt(record), now});
+  // (a warm-up of W0 rows that plan no create adds none to the window, so it needs no wait after the last create)
+  const idle = block.warmUp && block.rows.length > 0 && block.rows.every((r) => r.row === 'W0' && r.creates === 0);
+  const start = idle ? null : G.blockStart({lastCreateAt: lastCreateAt(record), now});
   if (start != null) return start;
   const inWindow = await deps.reads.windowCreates();
   if (block.expectedInWindow != null) {
@@ -95,10 +97,10 @@ async function rowChecks(row, deps, record, inWindow) {
   return null;
 }
 
-// what a row's check reads, before or after the run
-async function state(row, deps) {
+// what a row's check reads, before or after the run (`made`: the ids of the issues its answer created)
+async function state(row, deps, made = []) {
   const seeds = row.seeds || {};
-  const s = {marked: await deps.reads.marked(deps.markerOf(row)), windowCreates: await deps.reads.windowCreates()};
+  const s = {marked: await deps.reads.marked(deps.markerOf(row), made), windowCreates: await deps.reads.windowCreates()};
   if (seeds.seed != null) s.seed = await deps.reads.issueState(seeds.seed);
   const named = Object.entries(seeds).filter(([k]) => k !== 'seed');
   if (named.length > 0) {
@@ -119,6 +121,8 @@ async function runRow(row, deps, record, prev) {
     return t.issues;
   };
   let k = null;
+  // (whether a title this row raised can lose the marker: only then does its answer tell which issues are its own)
+  let lost = false;
   if (!row.again) {
     k = await deps.reads.windowCreates();
     if (row.linkSet != null) { useSet(record, row.linkSet, row.runId, new Date(deps.now()).toISOString()); deps.record.save(record); }
@@ -126,6 +130,7 @@ async function runRow(row, deps, record, prev) {
       deps.log({...lineOf('sentry', eventsOf(row), row, 'raise'), total: await total()});
       const sent = await deps.raise(row);
       await deps.waitIngest(row, sent);
+      lost = sent.lost === true;
     }
   }
   const before = await state(row, deps);
@@ -136,7 +141,7 @@ async function runRow(row, deps, record, prev) {
     noteCreates(record, row.runId, made.map(() => new Date(deps.now()).toISOString()));
     deps.record.save(record);
   }
-  const after = await state(row, deps);
+  const after = await state(row, deps, lost ? made.map((m) => m.identifier).filter((id) => typeof id === 'string') : []);
   const ctx = {answer, team: deps.team, seedId: (row.seeds || {}).seed, seeds: row.seeds, before, after, first: prev, k, raised: row.newIssues,
     otherLink: row.otherLink, otherTeamIds: row.otherTeamIds};
   if (READS_SECRETS.has(row.row)) {
