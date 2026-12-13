@@ -85,7 +85,19 @@ test('the raise runs the fixture app with the row\'s plan and the DSN files, and
   const {deps} = await wire(s.config, {open: s.open, start: s.start, stop: s.stop, raiseFn: s.raiseFn, now: s.now, sleep: async () => {}});
   const sent = await deps.raise({row: 'E1', runId: 'e1-1226', raise: {set: 'e1', project: 'b'}});
   assert.deepStrictEqual(s.raised, [{fixtureDir: s.config.fixtureDir, plan: {set: 'e1', project: 'b'}, run: 'e1-1226', dsns: s.config.sentry.dsns}]);
-  assert.deepStrictEqual(sent, {sent: 1, at: new Date(NOW).toISOString()});
+  assert.deepStrictEqual(sent, {sent: 1, at: new Date(NOW).toISOString(), lines: [], lost: false});
+});
+
+test('the raise gives the first line of each message with a line break, from the fixture app\'s own set for the row\'s plan', async () => {
+  const s = setup();
+  const {deps} = await wire(s.config, {open: s.open, start: s.start, stop: s.stop, raiseFn: s.raiseFn, now: s.now, sleep: async () => {}});
+  fs.writeFileSync(path.join(s.config.fixtureDir, 'lib', 'sets.js'), `module.exports = {setOf: (name, run, o) => {
+    if (name !== 'e11' || run !== 'e11-1226' || o.set !== 2 || o.project !== 'b') throw new Error('another set');
+    return [{spec: {message: 'one line'}}, {spec: {message: 'first line\\nsecond'}}];
+  }};`);
+  delete require.cache[require.resolve(path.join(s.config.fixtureDir, 'lib', 'sets.js'))];
+  const sent = await deps.raise({row: 'E11', runId: 'e11-1226', raise: {set: 'e11', project: 'b', linkSet: 2}});
+  assert.deepStrictEqual([sent.lines, sent.lost], [['first line'], true]);
 });
 
 test('E11\'s calls go through the team key, and the send log gets its line', async () => {

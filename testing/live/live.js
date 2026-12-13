@@ -34,13 +34,27 @@ async function workspaceTotal(call) {
   return total(answers);
 }
 
-// how many of the project's unresolved issues over a day Sentry lists as last seen at or after `since`
-async function seenSince(call, {org, project, since}) {
+// the first line of each raised message that has a line break: all of it an issue's title shows
+const firstLines = (entries) => entries.map((e) => e.spec.message).filter((m) => typeof m === 'string' && /[\r\n]/.test(m)).map((m) => m.split(/[\r\n]/)[0].trim());
+
+// whether a raised title can lose the marker, which ends its message: the message has a line break, or the title with
+// the marker is longer than the report shows of Sentry's title (ch-step-issue-report's 80 characters)
+const TITLE_SHOWN = 80;
+const losesMarker = (entries, marker) => entries.some(({spec}) => typeof spec.message === 'string'
+  && (/[\r\n]/.test(spec.message) || `${spec.type != null ? `${spec.type}: ` : ''}${spec.message} [${marker}]`.length > TITLE_SHOWN));
+
+// how many of the run's issues Sentry lists among the project's unresolved ones over a day, last seen in the raise's
+// second (Sentry gives whole seconds) or later. The run's: its marker in the title, `[marker]` as the fixture app writes
+// it; a title Sentry has cut may have lost it, so it counts by its time alone; and a message with a line break has the
+// marker on its last line, so its title is told by its first (`lines`, from firstLines)
+async function seenSince(call, {org, project, since, marker, lines = []}) {
   const a = await call('search_issues', {organizationSlug: org, regionUrl: SENTRY_ISSUES.REGION_URL, query: SENTRY_ISSUES.queryOf([project], 1),
     limit: SEEN_LIMIT, sort: 'date', period: SENTRY_ISSUES.periodOf(1)});
   if (a.isError !== false || a.structured == null || !Array.isArray(a.structured.issues)) throw new Error('Sentry\'s search was refused or not read');
-  const from = Date.parse(since);
-  return a.structured.issues.filter((i) => Date.parse(i.lastSeen) >= from).length;
+  const from = Math.floor(Date.parse(since) / 1000) * 1000;
+  const ours = (title) => typeof title === 'string' && (title.includes(`[${marker}]`) || /(?:\.\.\.|\u2026)$/.test(title)
+    || lines.some((l) => title === l || title.endsWith(`: ${l}`)));
+  return a.structured.issues.filter((i) => Date.parse(i.lastSeen) >= from && ours(i.title)).length;
 }
 
 // E9: what Sentry returns for the run's issues in a project (its search for the run's marker over a day), whole
@@ -105,4 +119,4 @@ function unlogged(localFile, committedFile) {
   return local.split('\n').map((l) => l.trim()).filter((l) => l !== '' && !have.has(l)).length;
 }
 
-module.exports = {unlogged, appendLine, workspaceTotal, seenSince, markedText, waitFor, searchHits, other, refusedCalls};
+module.exports = {unlogged, appendLine, workspaceTotal, firstLines, losesMarker, seenSince, markedText, waitFor, searchHits, other, refusedCalls};

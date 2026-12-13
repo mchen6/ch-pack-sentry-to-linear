@@ -84,7 +84,7 @@ async function wire(config, {open, start, stop, raiseFn, now, sleep}) {
       workspace,
       unresolved: (p) => R.unresolved(sentry.call, {org, project: slug(p)}),
       openMatches: (p) => R.openMatches(sentry.call, read.call, {org, project: slug(p), team}),
-      marked: (marker) => R.marked(read.call, team, marker, now()),
+      marked: (marker, made) => R.marked(read.call, team, marker, now(), made),
       issueState: (id) => R.issueState(read.call, id),
       otherTeamListing: async () => R.listing(read.call, await otherTeam()),
       refused: async (row) => {
@@ -112,11 +112,13 @@ async function wire(config, {open, start, stop, raiseFn, now, sleep}) {
       return raisedSecrets({entries: raised.map((e, k) => ({n: numbers[k], message: e.spec.message})), shapes, masks: masked, tagsOf});
     },
     raise: async (row) => {
+      const {set, linkSet, ...opts} = row.raise;
+      const entries = require(path.join(config.fixtureDir, 'lib', 'sets.js')).setOf(set, row.runId, {...opts, set: linkSet});
       const at = new Date(now()).toISOString();
       const r = await raiseFn({fixtureDir: config.fixtureDir, plan: row.raise, run: row.runId, dsns: config.sentry.dsns});
-      return {...r, at};
+      return {...r, at, lines: L.firstLines(entries), lost: L.losesMarker(entries, markerOf(row))};
     },
-    waitIngest: (row, sent) => L.waitFor({seen: () => L.seenSince(sentry.call, {org, project: slug(row.project), since: sent.at}),
+    waitIngest: (row, sent) => L.waitFor({seen: () => L.seenSince(sentry.call, {org, project: slug(row.project), since: sent.at, marker: markerOf(row), lines: sent.lines}),
       want: row.events != null ? row.events : row.newIssues, sleep, tries: WAIT_TRIES, every: WAIT_EVERY_MS}),
     run: async (row) => {
       const rt = await start({home: config.home, config: {sentryOrg: org, linearTeam: config.linear.team, settings: config.settings || {},

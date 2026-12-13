@@ -36,6 +36,11 @@ test('a run\'s issues are the window\'s issues whose title holds its marker', as
   assert.deepStrictEqual((await R.marked(call, TEAM, 'mk-r1', NOW)).map((i) => i.id), ['X-1']);
 });
 
+test('an issue the run\'s answer created is the run\'s too, its title without the marker', async () => {
+  const {call} = fake(() => page('issues', [{id: 'X-1', title: 'Sentry API-1: a mk-r1'}, {id: 'X-2', title: 'Sentry API-2: # Heading'}, {id: 'X-3', title: 'x'}]));
+  assert.deepStrictEqual((await R.marked(call, TEAM, 'mk-r1', NOW, ['X-2', 'X-1'])).map((i) => i.id), ['X-1', 'X-2']);
+});
+
 test('the other team\'s listing is each issue\'s id, updatedAt and comment count', async () => {
   const {call} = fake((tool, args) => (tool === 'list_issues' ? page('issues', [{id: 'D-1', updatedAt: 't1'}, {id: 'D-2', updatedAt: 't2'}])
     : page('comments', args.issueId === 'D-1' ? [{id: 'c'}] : [])));

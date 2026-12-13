@@ -54,6 +54,18 @@ test('a row runs in order: pre-checks, a log line, the raise, the wait, a log li
   assert.deepStrictEqual(w.record.creates, [{run: 'e1-1226', at: new Date(NOW).toISOString()}]);
 });
 
+test('the run\'s issues are read after it with the ones its answer created only when a raised title can lose the marker', async () => {
+  for (const [lost, want] of [[true, ['EXA-9']], [false, []]]) {
+    const {deps} = world({answers: [empty({issues: [{shortId: 'WEB-1', link: 'l', linear: {match: null, possibleMatch: null}}], written: [created('WEB-1', 'EXA-9')]})]});
+    const asked = [];
+    const {marked} = deps.reads;
+    deps.reads.marked = async (...a) => { asked.push(a); return marked(); };
+    deps.raise = async () => ({sent: 1, at: new Date(NOW).toISOString(), lines: [], lost});
+    await runBlock({id: 'b1', expectedInWindow: 0, rows: [E1]}, deps);
+    assert.deepStrictEqual(asked, [['mk-e1-1226', []], ['mk-e1-1226', want]]);
+  }
+});
+
 test('a row\'s failures come back as its check gives them', async () => {
   const {deps} = world({answers: [empty()]});
   const out = await runBlock({id: 'b1', expectedInWindow: 0, rows: [E1]}, deps);
