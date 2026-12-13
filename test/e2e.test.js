@@ -372,7 +372,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       const counts = `3 events from ${from} to ${to}, 1 user affected (Sentry's counts)`;
       const draftOf = (id) => out.issues.find((x) => x.shortId === id).draft;
       assert.deepStrictEqual(draftOf(NEW), {kind: 'issue', title: `Sentry ${NEW}: Error: request refused with <githubToken>`,
-        body: ['Sentry\'s title:', '> Error: request refused with <githubToken>', '',
+        body: ['Sentry\'s title:', '```', 'Error: request refused with <githubToken>', '```', '',
           `${counts}. First seen ${dayOf(items[0].firstSeen)}, last seen ${dayOf(items[0].lastSeen)}.`,
           'In-app frames:', '```', 'lib/retry.js:12 in retry', '```',
           'No commit could be checked (no GitHub repository is set for this Sentry project).', `Sentry issue: ${linkOf(NEW)}`].join('\n')});

@@ -202,16 +202,20 @@ const ROWS = {
       if (ctx.after.marked.length !== ctx.raised) out.push(`Linear holds ${ctx.after.marked.length} new issues; ${ctx.raised} were raised`);
       for (const li of ctx.after.marked) {
         const own = (ctx.answer.written.find((w) => w.identifier === li.id) || {}).shortId;
+        const said = (ctx.answer.issues.find((i) => i.shortId === own) || {}).title;
         const head = `Sentry ${own}: `;
         if (typeof li.title !== 'string' || li.title.length > TITLE_MAX) out.push(`${li.id}'s title is over ${TITLE_MAX} characters`);
         else if (plain(li.title) !== li.title) out.push(`${li.id}'s title is not plain text as Linear holds it`);
         else if (!li.title.startsWith(head) || li.title.length - head.length > SENTRY_TITLE_MAX) out.push(`${li.id}'s title does not hold Sentry's title in at most ${SENTRY_TITLE_MAX} characters`);
         const lines = typeof li.description === 'string' ? li.description.split('\n') : [];
         const at = lines.indexOf('Sentry\'s title:');
-        const quoted = at === -1 ? null : lines[at + 1];
-        if (quoted == null || !quoted.startsWith('> ')) out.push(`${li.id}'s description has no quoted title`);
-        else if (plain(quoted.slice(2)) !== quoted.slice(2)) out.push(`${li.id}'s quoted title is not plain text as Linear holds it`);
-        else if (quoted.length - 2 > SENTRY_TITLE_MAX) out.push(`${li.id}'s quoted title is over ${SENTRY_TITLE_MAX} characters`);
+        // (Linear gives an empty line back between the label and the block)
+        const open = at === -1 ? -1 : lines.findIndex((l, k) => k > at && l !== '');
+        const shown = open !== -1 && /^`{3,}$/.test(lines[open]) && lines[open + 2] === lines[open] ? lines[open + 1] : null;
+        if (shown == null) out.push(`${li.id}'s description has no title in a code block`);
+        else if (plain(shown) !== shown) out.push(`${li.id}'s title block is not plain text as Linear holds it`);
+        else if (shown.length > SENTRY_TITLE_MAX) out.push(`${li.id}'s title block is over ${SENTRY_TITLE_MAX} characters`);
+        else if (shown !== said) out.push(`${li.id}'s title block does not hold the answer's title`);
         const links = (typeof li.description === 'string' ? li.description.match(SENTRY_LINK) : null) || [];
         if (links.some((l) => !l.endsWith(`/issues/${own}`))) out.push(`${li.id}'s description holds another Sentry issue's link`);
       }
