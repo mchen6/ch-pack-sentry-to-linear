@@ -191,19 +191,20 @@ test('wiring gives the org it found, for the walk\'s setting, and keeps it among
   await w.close();
 });
 
-test('a walk row\'s tags are what redact shows in each kept line that the line did not already hold, the bearer and URL kinds included', async () => {
+test('a walk row\'s tags are what redact shows in each kept line that the line did not already hold, the bearer, URL and address kinds included', async () => {
   const s = setup();
   const lib = path.join(s.config.fixtureDir, 'lib');
   const aws = ['AK', 'IA'].join('') + 'IOSFODNN7EXAMPLE';
   const PASS = ['pass', 'example', '0000'].join('-');
   // (put together here, so the file holds no URL with a password)
-  const lines = {bearer: `Authorization: Bearer ${'fakeBearerQ'.repeat(3)}`, url: `DATABASE_URL=postgres:${'//'}${['user-example', PASS].join(':')}${'@'}db.invalid/x`, aws: `see <apiKey> AWS_ACCESS_KEY_ID=${aws}`};
+  const lines = {bearer: `Authorization: Bearer ${'fakeBearerQ'.repeat(3)}`, url: `DATABASE_URL=postgres:${'//'}${['user-example', PASS].join(':')}${'@'}db.invalid/x`, aws: `see <apiKey> AWS_ACCESS_KEY_ID=${aws}`, address: 'refused from 192.0.2.7'};
   fs.writeFileSync(path.join(lib, 'secret-shapes.js'), `module.exports = {shapes: () => [
     {line: ${JSON.stringify(lines.bearer)}, secret: ${JSON.stringify('fakeBearerQ'.repeat(3))}},
     {line: ${JSON.stringify(lines.url)}, secret: ${JSON.stringify(PASS)}},
-    {line: ${JSON.stringify(lines.aws)}, secret: '${aws}'}]};`);
+    {line: ${JSON.stringify(lines.aws)}, secret: '${aws}'},
+    {line: ${JSON.stringify(lines.address)}, secret: '192.0.2.7'}]};`);
   fs.writeFileSync(path.join(lib, 'sets.js'), `module.exports = {setOf: (name, run, o) => (name === 'e1' ? [{spec: {marker: 'mk-' + run, message: 'm'}}]
-    : [...new Set(o.only)].sort((a, b) => a - b).map((n) => ({spec: {message: n === 5 ? ${JSON.stringify(lines.bearer)} : ${JSON.stringify(lines.url + ' ' + lines.aws)}}})))};`);
+    : [...new Set(o.only)].sort((a, b) => a - b).map((n) => ({spec: {message: n === 5 ? ${JSON.stringify(lines.bearer)} : ${JSON.stringify([lines.url, lines.aws, lines.address].join(' '))}}})))};`);
   const {deps} = await wire(s.config, {open: s.open, start: s.start, stop: s.stop, raiseFn: s.raiseFn, now: s.now, sleep: async () => {}});
-  assert.deepStrictEqual(deps.secrets({row: 'K1', runId: 'walk-1231', raise: {set: 'e9', only: [5, 12], project: 'b'}}).tags, ['<token>', '<basicAuth>', '<awsKey>']);
+  assert.deepStrictEqual(deps.secrets({row: 'K1', runId: 'walk-1231', raise: {set: 'e9', only: [5, 12], project: 'b'}}).tags, ['<token>', '<basicAuth>', '<awsKey>', '<ipv4>']);
 });
