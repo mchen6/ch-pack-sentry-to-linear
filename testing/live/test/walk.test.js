@@ -35,7 +35,7 @@ test('K2 fails on any write, a missing or full earlier url, no failed line, or a
 
 const SECRET = ['fake', 'walk', 'secret', '1'].join('-');
 const k1 = (over = {}) => ({answer: answer({written: [made('EXA-7', 'API-1')]}), secrets: [SECRET], sentryText: JSON.stringify({t: `x ${SECRET}`}),
-  after: {marked: [{id: 'EXA-7', title: 'Sentry API-1: x <secret>', description: 'Sentry\'s title:\n> x <secret>'}], searchHits: 0}, ...over});
+  after: {marked: [{id: 'EXA-7', title: 'Sentry API-1: x <secret>', description: 'Sentry\'s title:\n```\nx <secret>\n```'}], searchHits: 0}, ...over});
 
 test('K1 passes on new issues, a masked secret and no comment decided', () => {
   assert.deepStrictEqual(WALK.K1.check(k1()), []);

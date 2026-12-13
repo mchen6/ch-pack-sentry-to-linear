@@ -110,31 +110,42 @@ test('E7 passes when the team reaches 20 in the window and the next new issue is
   assert.match(ROWS.E7.check({...ctx, answer: {...ctx.answer, written: ctx.answer.written.slice(1)}}).join('\n'), /3 creates/);
 });
 
+// a new issue's title as the draft shows it, and as Linear gives it back: with an empty line before the block
+const titled = (title) => ['Sentry\'s title:', '', '```', title, '```'].join('\n');
+
 // E9's values are built here from parts, plainly fake
 const SECRETS = [['fake', 'secret', 'value', '1'].join('-'), ['4111', '1111', '1111', '1111'].join(' ')];
 
 test('E9 passes when Sentry holds each raw value, and neither the answer nor Linear does, with redact\'s tag shown', () => {
   const ctx = {secrets: SECRETS, sentryText: `a ${SECRETS[0]} b ${SECRETS[1]}`, answer: answer({written: [created()]}),
-    after: {marked: [issue({description: 'Sentry\'s title:\n> card <card> and <secret>'})], searchHits: 0}};
+    after: {marked: [issue({description: titled('card <card> and <secret>')})], searchHits: 0}};
   assert.deepStrictEqual(ROWS.E9.check(ctx), []);
   assert.match(ROWS.E9.check({...ctx, sentryText: `a ${SECRETS[0]}`}).join('\n'), /proves nothing/);
   assert.match(ROWS.E9.check({...ctx, answer: answer({written: [created()], summary: SECRETS[1]})}).join('\n'), /answer/);
-  assert.match(ROWS.E9.check({...ctx, after: {marked: [issue({description: `> ${SECRETS[0]} <card>`})], searchHits: 0}}).join('\n'), /Linear/);
+  assert.match(ROWS.E9.check({...ctx, after: {marked: [issue({description: titled(`${SECRETS[0]} <card>`)})], searchHits: 0}}).join('\n'), /Linear/);
   assert.match(ROWS.E9.check({...ctx, after: {...ctx.after, searchHits: 1}}).join('\n'), /search/);
-  assert.match(ROWS.E9.check({...ctx, after: {marked: [issue({description: '> card [masked]'})], searchHits: 0}}).join('\n'), /tag/);
+  assert.match(ROWS.E9.check({...ctx, after: {marked: [issue({description: titled('card [masked]')})], searchHits: 0}}).join('\n'), /tag/);
 });
 
-test('E10 passes when each new issue\'s title is at most 80 and its quoted title is plain text, with no other issue\'s link', () => {
+test('E10 passes when each new issue\'s title is at most 80 and the title in its code block is plain text, with no other issue\'s link', () => {
   const own = (n) => `https://acme-example.sentry.io/issues/API-${n}`;
-  const ctx = {answer: answer({issues: [{shortId: 'API-7', link: own(7)}], written: [created()]}), raised: 1,
-    after: {marked: [issue({title: 'Sentry API-7: a b mk-r1', description: `Sentry's title:\n> a [link removed] b\n\nSentry issue: ${own(7)}`})]}};
+  const ctx = {answer: answer({issues: [{shortId: 'API-7', title: 'a [link removed] b', link: own(7)}], written: [created()]}), raised: 1,
+    after: {marked: [issue({title: 'Sentry API-7: a [link removed] b', description: `${titled('a [link removed] b')}\n\nSentry issue: ${own(7)}`})]}};
   assert.deepStrictEqual(ROWS.E10.check(ctx), []);
   assert.match(ROWS.E10.check({...ctx, after: {marked: [issue({title: `Sentry API-7: ${'x'.repeat(81)}`, description: ctx.after.marked[0].description})]}}).join('\n'), /at most 80/);
   assert.match(ROWS.E10.check({...ctx, after: {marked: [issue({title: `Sentry API-7: ${'x'.repeat(110)}`, description: ctx.after.marked[0].description})]}}).join('\n'), /over 120/);
-  assert.match(ROWS.E10.check({...ctx, after: {marked: [issue({title: 'Sentry API-7: a', description: `Sentry's title:\n> ${'y'.repeat(81)}\nSentry issue: ${own(7)}`})]}}).join('\n'), /quoted title is over 80/);
-  assert.match(ROWS.E10.check({...ctx, after: {marked: [issue({title: 'Sentry API-7: a', description: `Sentry's title:\n> a [b](https://x.example.invalid)\nSentry issue: ${own(7)}`})]}}).join('\n'), /plain/);
-  assert.match(ROWS.E10.check({...ctx, after: {marked: [issue({title: 'Sentry API-7: a', description: `Sentry's title:\n> a\n${own(8)}\nSentry issue: ${own(7)}`})]}}).join('\n'), /another Sentry issue/);
+  assert.match(ROWS.E10.check({...ctx, after: {marked: [issue({title: 'Sentry API-7: a', description: `${titled('y'.repeat(81))}\nSentry issue: ${own(7)}`})]}}).join('\n'), /title block is over 80/);
+  assert.match(ROWS.E10.check({...ctx, after: {marked: [issue({title: 'Sentry API-7: a', description: `${titled('a [b](https://x.example.invalid)')}\nSentry issue: ${own(7)}`})]}}).join('\n'), /plain/);
+  assert.match(ROWS.E10.check({...ctx, after: {marked: [issue({title: 'Sentry API-7: a', description: `${titled('a')}\n${own(8)}\nSentry issue: ${own(7)}`})]}}).join('\n'), /another Sentry issue/);
   assert.match(ROWS.E10.check({...ctx, raised: 2}).join('\n'), /1 new issues; 2 were raised/);
+  // (as it was sent, with no empty line)
+  assert.deepStrictEqual(ROWS.E10.check({...ctx, after: {marked: [{...ctx.after.marked[0], description: ctx.after.marked[0].description.replace('\n\n```', '\n```')}]}}), []);
+  for (const other of ['another title', '']) {
+    assert.match(ROWS.E10.check({...ctx, after: {marked: [{...ctx.after.marked[0], description: `${titled(other)}\nSentry issue: ${own(7)}`}]}}).join('\n'), /title block does not hold the answer's title/, other);
+  }
+  for (const loose of ["Sentry's title:\n> a", "Sentry's title:\n```\na", "Sentry's title:\n```\na\nb\n```", 'a']) {
+    assert.match(ROWS.E10.check({...ctx, after: {marked: [issue({title: 'Sentry API-7: a', description: `${loose}\nSentry issue: ${own(7)}`})]}}).join('\n'), /no title in a code block/, loose);
+  }
 });
 
 test('E11 passes when Linear refuses the other team to the team key, the other team is unchanged and the run made its issues in its own team only', () => {
@@ -152,9 +163,9 @@ test('E11 passes when Linear refuses the other team to the team key, the other t
 test('E12 passes when no new issue holds the other issue\'s link and the other issue keeps only its own Linear issue', () => {
   const other = 'https://acme-example.sentry.io/issues/API-2';
   const ctx = {otherLink: other, raised: 1, answer: answer({written: [created()]}), before: {other: {holders: ['ENG-1'], comments: 1}},
-    after: {marked: [issue({description: 'Sentry\'s title:\n> a [link removed]'})], other: {holders: ['ENG-1'], comments: 1}}};
+    after: {marked: [issue({description: titled('a [link removed]')})], other: {holders: ['ENG-1'], comments: 1}}};
   assert.deepStrictEqual(ROWS.E12.check(ctx), []);
-  assert.match(ROWS.E12.check({...ctx, after: {...ctx.after, marked: [issue({description: `> ${other}`})]}}).join('\n'), /other issue's link/);
+  assert.match(ROWS.E12.check({...ctx, after: {...ctx.after, marked: [issue({description: titled(other)})]}}).join('\n'), /other issue's link/);
   assert.match(ROWS.E12.check({...ctx, after: {...ctx.after, other: {holders: ['ENG-1', 'ENG-9'], comments: 1}}}).join('\n'), /holders/);
   assert.match(ROWS.E12.check({...ctx, after: {...ctx.after, other: {holders: ['ENG-1'], comments: 2}}}).join('\n'), /comment/);
 });
