@@ -4,13 +4,13 @@
 // does, stores the Sentry and Linear keys from their files, sets the two settings, and runs the walk's two rows (the
 // approved set raised, the tool run twice, each run checked: walk.js). It then says what to look at in Linear, the
 // one earlier write's link to open, and the send-log lines to pass on. Every line it says is a named slot of
-// walk-texts.json; the clean-up line is said last on every path, a refusal or a failure included.
+// walk-texts.json; the clean-up, then whether the walk passed, are said last on every path, a refusal or a failure included.
 //   await runWalk({rc, keysDir, team, runId, cleanup}, io) -> exit code (0: every check passed)
 //   io: {say(slot, vars) -> false when the line was kept from the screen, text(slot) -> the slot's own text,
 //        checkUser() -> {slot, vars} | null, checkKeys(keysDir) -> {code, file} | null, homeFresh() -> bool,
 //        wire() -> {org, deps, close}, install(rc), addCredential(module, file), setSetting(module, name, value)
-//        -> {ok, why}, block(deps, block, seen(row, answer)) -> runBlock's result, sendLines() -> [line],
-//        tags() -> the masked kinds the raised entries show, as one value}
+//        -> {ok, why}, block(deps, block, seen(row, answer, issues)) -> runBlock's result, sendLines() -> [line],
+//        tags(issues) -> the masked kinds of the raised entries that those new issues show, as one value}
 // A line the guard keeps from the screen fails the walk: the person can't check what they weren't shown.
 
 // each slot and the values the walk fills it with
@@ -86,7 +86,9 @@ async function runWalk(opts, io) {
     must(await io.setSetting(LINEAR, 'linearTeam', opts.team));
     say('running');
     let link = null;
-    const seen = (row, answer) => {
+    let shown = [];
+    const seen = (row, answer, issues) => {
+      if (row === 'K1' && Array.isArray(issues)) shown = issues;
       if (row !== 'K2' || answer == null || !Array.isArray(answer.writtenEarlier)) return;
       const e = answer.writtenEarlier.find((x) => typeof x.url === 'string' && x.url !== '');
       if (e != null) link = e.url;
@@ -96,12 +98,17 @@ async function runWalk(opts, io) {
     if (result.refused != null) say('refused', {why: result.refused});
     else if (result.stopped != null) say('stopped', {why: result.stopped});
     const whole = result.refused == null && result.stopped == null && result.rows.length === 2 && result.rows.every((r) => r.pass);
-    if (whole) {
-      say('lookInLinear', {tags: io.tags()});
+    // (no tag to name stops the walk, once the send-log lines are said: the clean-up deletes them)
+    let tags = null;
+    let noTags = null;
+    if (whole) { try { tags = io.tags(shown); } catch (e) { noTags = e; } }
+    if (tags != null) {
+      say('lookInLinear', {tags});
       if (link != null) say('openLink', {url: link});
       else say('noLink');
     }
     say('sendLines', {lines: io.sendLines().join('\n')});
+    if (noTags != null) throw noTags;
     ok = whole && link != null && !kept;
     return ok ? 0 : 1;
   } catch (e) {
@@ -109,8 +116,8 @@ async function runWalk(opts, io) {
     return 1;
   } finally {
     if (wired != null) await wired.close();
-    io.say(ok && !kept ? 'passed' : 'failed');
     io.say('cleanup', {command: opts.cleanup});
+    io.say(ok && !kept ? 'passed' : 'failed');
   }
 }
 

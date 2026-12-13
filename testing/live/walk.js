@@ -1,8 +1,8 @@
 'use strict';
 // The walk's rows: the tool run twice in a fresh home, as a new user runs it. Each check(ctx) answers a list of
 // failures, empty when it passes; ctx is the block runner's (drive.js), K2's ctx.first being K1's answer.
-//   K1  the first run: new issues, a secret masked, no comment decided (the block starts only when no issue of the
-//       project's window has an open Linear issue holding its link)
+//   K1  the first run: a new issue for each error raised, a secret masked, no comment decided (the block starts only when the
+//       project's window holds no issue)
 //   K2  the same run again at once: no write; the first run's creates listed as earlier writes with the stored, cut
 //       url; failed holding the storeYoung line or the dup line, and no other
 const path = require('node:path');
@@ -34,6 +34,24 @@ function raisedSecrets({entries, shapes, masks, tagsOf}) {
   return {secrets, tags};
 }
 
+// the new issues Linear shows against the errors raised; with fewer, each error without one, by Sentry's short id as its
+// search for the run lists them (an issue's title starts with the id), with the answer's own line for it
+function countLine(ctx) {
+  const n = ctx.after.marked.length;
+  const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  const first = `Linear shows ${plural(n, 'new issue')} for the ${plural(ctx.raised, 'error')} raised.`;
+  if (n > ctx.raised) return first;
+  let listed = [];
+  try { listed = JSON.parse(ctx.sentryText).issues.map((i) => i.shortId); } catch { /* none can be named */ }
+  const notChecked = ctx.answer.coverage != null && Array.isArray(ctx.answer.coverage.notChecked) ? ctx.answer.coverage.notChecked : [];
+  const said = [...['failed', 'drafted', 'mayHaveBeenMade'].flatMap((k) => ctx.answer[k]), ...notChecked.map((x) => ({shortId: x.shortId, text: x.what}))];
+  const lineOf = (id) => (said.find((x) => x.shortId === id && typeof x.text === 'string') || {text: 'the pack\'s answer doesn\'t name it'}).text;
+  const shown = (id) => ctx.after.marked.some((i) => i.title === `Sentry ${id}` || String(i.title).startsWith(`Sentry ${id}:`));
+  const without = listed.filter((id) => !shown(id)).map((id) => `${id} (${lineOf(id)})`);
+  return [first, ...(without.length > 0 ? [`Without one: ${without.join(', ')}.`] : []),
+    ...(listed.length < ctx.raised ? [`Sentry's search lists only ${listed.length} of them.`] : [])].join(' ');
+}
+
 const WALK = {
   K1: {
     what: 'the first run in a fresh home',
@@ -45,6 +63,7 @@ const WALK = {
       const decided = ctx.answer.issues.some((i) => i.linear != null && i.linear.match != null && i.linear.match.open === true)
         || ['failed', 'mayHaveBeenMade'].some((k) => ctx.answer[k].some((x) => x.kind === 'comment'));
       if (decided) out.push('the first run decided a comment');
+      if (ctx.after.marked.length !== ctx.raised) out.push(countLine(ctx));
       if (ctx.after.marked.length !== made.length) out.push(`Linear holds ${ctx.after.marked.length} issues with the run's marker; the answer created ${made.length}`);
       const answerText = JSON.stringify(ctx.answer);
       const linearText = ctx.after.marked.map((i) => `${i.title}\n${i.description}`).join('\n');

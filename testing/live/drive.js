@@ -13,7 +13,7 @@
 //           linkSet (E11), otherLink (E12)}
 //   deps:  {now, team, markerOf (row -> the marker its raise puts in the titles), storeAge, record: {load, save}, reads: {windowCreates, workspace, unresolved, marked, issueState,
 //           otherTeamListing, refused, sentryText, searchHits, other}, secrets (row -> {secrets} | {refused}), raise, waitIngest, run, log, dry,
-//           seen (optional: (row name, answer) after each row's check)}
+//           seen (optional: (row name, answer, its run's issues as Linear shows them) after each row's check)}
 // -> {rows: [{row, pass, failures, counts}], planned (a dry run), refused | stopped (why the block ended early)}
 const G = require('./gates');
 const {ROWS} = require('./rows');
@@ -152,7 +152,7 @@ async function runRow(row, deps, record, prev) {
   if (row.linkSet != null) ctx.refused = await deps.reads.refused(row);
   const failures = CHECKS[row.row].check(ctx);
   deps.log({target: 'count', count: 0, runId: row.runId, whatFor: `after ${row.row}`, total: await total()});
-  return {result: {row: row.row, pass: failures.length === 0, failures, counts: countsOf(answer)}, answer};
+  return {result: {row: row.row, pass: failures.length === 0, failures, counts: countsOf(answer)}, answer, issues: after.marked};
 }
 
 async function runBlock(block, deps) {
@@ -178,10 +178,10 @@ async function runBlock(block, deps) {
     try {
       const g = await rowGates(given, deps, record, 0);
       if (g.why != null) return {rows, refused: `${given.row}: ${g.why}`};
-      const {result, answer} = await runRow(g.row, deps, record, prev);
+      const {result, answer, issues} = await runRow(g.row, deps, record, prev);
       rows.push(result);
-      // (the walk takes the link it shows from its second run's answer)
-      if (typeof deps.seen === 'function') deps.seen(g.row.row, answer);
+      // (the walk takes the tags it names from its first run's issues, and the link it shows from its second run's answer)
+      if (typeof deps.seen === 'function') deps.seen(g.row.row, answer, issues);
       prev = answer;
     } catch (e) {
       return {rows, stopped: `${given.row}: ${e.message}`};
