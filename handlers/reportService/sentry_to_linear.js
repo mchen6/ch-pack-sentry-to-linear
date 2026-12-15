@@ -12,7 +12,7 @@ const clock = require('../../lib/clock');
 const INPUT = ['projects', 'window', 'githubRepo'];
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,49}$/;
 const MAX_PROJECTS = 3;
-const MAX_DAYS = 30;
+const DAYS = [1, 7, 14, 30]; // the periods Sentry counts an issue's events over
 const DEFAULT_DAYS = 7;
 const BUDGET_MS = 37000; // the run's cutoff, from its start
 
@@ -27,7 +27,7 @@ module.exports = async (input, ctx) => {
     throw invalid(`projects must be 1 to ${MAX_PROJECTS} different project slugs`);
   }
   const days = input.window === undefined ? DEFAULT_DAYS : input.window;
-  if (!(Number.isSafeInteger(days) && days >= 1 && days <= MAX_DAYS)) throw invalid(`window must be a whole number of days from 1 to ${MAX_DAYS}`);
+  if (!DAYS.includes(days)) throw invalid('window must be 1, 7, 14 or 30 days: for another number, Sentry\'s event counts would cover more days than the window');
   const given = input.githubRepo === undefined ? null : repoAndFolder(input.githubRepo);
   if (input.githubRepo !== undefined && given == null) throw invalid('githubRepo must be <owner>/<repository>, with :<folder> after it if needed');
   const notAfter = clock.now() + BUDGET_MS;

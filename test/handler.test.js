@@ -64,6 +64,26 @@ test('input outside its keys or shapes is refused as the caller\'s error, before
   }
 });
 
+// Sentry counts an issue's events over 1, 7, 14 or 30 days only (its periods 24h, 7d, 14d and 30d)
+test('a window other than 1, 7, 14 or 30 days is refused with the reason, before any call', async () => {
+  for (const window of [2, 3, 6, 8, 13, 15, 28, 29, 0, -7, 31, 90, 7.5, '7', null, true, [7]]) {
+    const s = standIn();
+    await assert.rejects(handler({projects: ['acme-api'], window}, s.ctx), (e) => e.code === 'INPUT_REJECTED' && e.kind === 'caller'
+      && e.message === 'INPUT_REJECTED: window must be 1, 7, 14 or 30 days: for another number, Sentry\'s event counts would cover more days than the window', JSON.stringify(window));
+    assert.deepStrictEqual([s.calls.length, fakes.calls.length], [0, 0], JSON.stringify(window));
+  }
+});
+
+test('a window of 1, 7, 14 or 30 days is read as given, and 7 days when none is given', async () => {
+  for (const [input, days] of [[{window: 1}, 1], [{window: 7}, 7], [{window: 14}, 14], [{window: 30}, 30], [{}, 7]]) {
+    const s = standIn();
+    const r = await handler({projects: ['acme-api'], ...input}, s.ctx);
+    const searches = s.calls.filter((c) => c.tool === 'search_issues').map((c) => [c.args.query.match(/lastSeen:\S+/)[0], c.args.period]);
+    assert.deepStrictEqual(searches, [[`lastSeen:-${days}d`, days === 1 ? '24h' : `${days}d`]], JSON.stringify(input));
+    assert.strictEqual(Date.parse(r.output.window.to) - Date.parse(r.output.window.from), days * 86400000, JSON.stringify(input));
+  }
+});
+
 test('an issue with no frames (an event with no exception): its draft has no frames section and no words about frames', async () => {
   const s = standIn();
   const r = await handler({projects: ['acme-api']}, s.ctx);

@@ -337,6 +337,18 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       noErrors();
     });
 
+    // (the schema lets 3 through; the handler refuses it, and its words reach the caller)
+    await t.test('a window of 3 days: the call is refused with the reason, and nothing is called', async () => {
+      reset();
+      for (const name of Object.keys(standIns)) standIns[name].route = async (tool) => { throw new Error(`no ${tool} call is expected`); };
+      const r = await rt.run({projects: [PROJECT], window: 3});
+      assert.strictEqual(r.isError, true, JSON.stringify(r).slice(0, 800));
+      assert.strictEqual((r._meta || {})['countinghouse/code'], 'INPUT_REJECTED', JSON.stringify(r).slice(0, 800));
+      assert.ok(r.content[0].text.includes('window must be 1, 7, 14 or 30 days: for another number, Sentry\'s event counts would cover more days than the window'),
+        JSON.stringify(r).slice(0, 800));
+      assert.deepStrictEqual([tools('sentry'), tools('linear'), tools('github')], [[], [], []]);
+      noErrors();
+    });
 
     await t.test('a new issue is created and an issue matching an open Linear one gets a comment', async () => {
       reset();
@@ -439,7 +451,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       assert.deepStrictEqual(out.drafted.map(({text, ...d}) => d), [{shortId: NEW[1], why: 'capped'}]);
       assert.deepStrictEqual([out.summary, out.failed[0].text, out.drafted[0].text], [
         '2 Sentry issues in the window, most frequent first: 2 with none (1 not written, 1 drafted).',
-        'Pack 2 has reached its limit on new issues in this team (at most 20 for each Sentry organization in any 24 hours), so the rest of the new issues are drafts.',
+        'This pack has reached its limit on new issues in this team (at most 20 for each Sentry organization in any 24 hours), so the rest of the new issues are drafts.',
         'Drafted: new issues aren\'t being written in this run (see above).']);
       assert.deepStrictEqual(out.writtenEarlier.map((w) => w.text), made.map((m) => `Written by an earlier run in about the last day: ${m.identifier}`));
       for (const k of ['written', 'mayHaveBeenMade']) assert.deepStrictEqual(out[k], [], k);
@@ -496,8 +508,8 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       assert.deepStrictEqual(out.writtenEarlier.map((w) => [w.shortId, w.kind, w.identifier]), [[NEW, 'create', 'ENG-7'], [MATCHED, 'comment', 'ENG-1']]);
       assert.deepStrictEqual([out.summary, ...out.failed.map((f) => f.text), ...out.writtenEarlier.map((w) => w.text)], [
         '2 Sentry issues in the window, most frequent first: 2 with a Linear issue (not written).',
-        `Not written: pack 2 created this Linear issue in the last day, so it adds no comment to it yet. ${AFTER}`,
-        `Not written: pack 2 already commented on this Linear issue in the last day. ${AFTER}`,
+        `Not written: this pack created this Linear issue in the last day, so it adds no comment to it yet. ${AFTER}`,
+        `Not written: this pack already commented on this Linear issue in the last day. ${AFTER}`,
         'Written by an earlier run in about the last day: ENG-7 https://linear.app/acme-example/issue/ENG-7',
         'Written by an earlier run in about the last day: ENG-1 https://linear.app/acme-example/issue/ENG-1']);
       for (const id of [NEW, MATCHED]) {

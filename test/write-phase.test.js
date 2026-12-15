@@ -423,10 +423,10 @@ test('every entry says what happened in its line, and the summary counts each cl
   assert.deepStrictEqual(out.written.map((w) => w.shortId), ['ACME-API-1']);
   assert.deepStrictEqual(out.failed.map((f) => [f.shortId, f.text]), [
     ['ACME-API-2', `Not written: its Linear issue is no longer open. ${AFTER}`],
-    ['ACME-API-3', 'Pack 2 has reached its limit on new issues in this team (at most 20 for each Sentry organization in any 24 hours), so the rest of the new issues are drafts.']]);
+    ['ACME-API-3', 'This pack has reached its limit on new issues in this team (at most 20 for each Sentry organization in any 24 hours), so the rest of the new issues are drafts.']]);
   assert.deepStrictEqual(out.drafted.map((d) => [d.shortId, d.why, d.text]), [
     ['ACME-API-4', 'possibleMatch', 'Drafted: this may already be in Linear as ENG-77 https://linear.app/acme-example/issue/ENG-77.'],
-    ['ACME-API-5', 'closedMatch', 'Drafted: this matches the closed Linear issue ENG-43 https://linear.app/acme-example/issue/ENG-43, so pack 2 doesn\'t write to it. If the error is back, reopen that issue or add to it by hand.'],
+    ['ACME-API-5', 'closedMatch', 'Drafted: this matches the closed Linear issue ENG-43 https://linear.app/acme-example/issue/ENG-43, so this pack doesn\'t write to it. If the error is back, reopen that issue or add to it by hand.'],
     ['ACME-API-6', 'capped', 'Drafted: new issues aren\'t being written in this run (see above).']]);
   assert.deepStrictEqual(out.writtenEarlier.map((w) => w.text), ['Written by an earlier run in about the last day: ENG-60 https://linear.app/acme-example/issue/ENG-60']);
   assert.strictEqual(out.summary, '6 Sentry issues in the window, most frequent first: 1 with a Linear issue (not written); 2 with none (1 created, 1 drafted); '
@@ -440,7 +440,7 @@ test('a possible or closed match whose link isn\'t in Linear\'s shape is named b
   fakes.answers = () => ({written: false, why: 'unknown', detail: 'fixed text'});
   const out = await runWithText(s);
   assert.deepStrictEqual(out.drafted.map((d) => d.text), ['Drafted: this may already be in Linear as ENG-77.',
-    'Drafted: this matches the closed Linear issue ENG-43, so pack 2 doesn\'t write to it. If the error is back, reopen that issue or add to it by hand.']);
+    'Drafted: this matches the closed Linear issue ENG-43, so this pack doesn\'t write to it. If the error is back, reopen that issue or add to it by hand.']);
   assert.deepStrictEqual(out.mayHaveBeenMade.map((m) => m.text), ['Linear didn\'t confirm this issue, so it may have been made. Check the team before adding it by hand.']);
 });
 
