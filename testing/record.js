@@ -57,8 +57,8 @@ const KEEP = {
   sentry: {
     find_organizations: {organizations: [{slug: true, regionUrl: true, webUrl: true}], hasMore: true, nextCursor: true},
     search_issues: {issues: [{shortId: true, projectSlug: true, title: true, culprit: true, occurrences: true,
-      usersImpacted: true, firstSeen: true, lastSeen: true, assignedTo: true}]},
-    get_issue_details: {issue: {shortId: true}, event: {tags: 'tags', exceptions: [{stacktrace: {frames: [{filename: true,
+      usersImpacted: true, lastSeen: true, assignedTo: true}]},
+    get_issue_details: {issue: {shortId: true, firstSeen: true}, event: {tags: 'tags', exceptions: [{stacktrace: {frames: [{filename: true,
       absPath: 'present', function: true, lineNo: true, inApp: true}]}}]}}
   }
 };

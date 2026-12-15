@@ -39,7 +39,7 @@ function standIn(items, routes = {}, {clock = () => T0} = {}) {
   const sentry = (tool, args) => {
     if (tool === 'find_organizations') return sentryResult({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`}], hasMore: false, nextCursor: null});
     if (tool === 'search_issues') return sentryResult({issues: items});
-    return sentryResult({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: []}});
+    return sentryResult({issue: {shortId: args.issueId, firstSeen: '2026-11-30T10:00:00Z'}, event: {tags: [{key: 'level', value: 'error'}], exceptions: []}});
   };
   const page = (x) => (Array.isArray(x) ? L.listIssuesAnswer(x) : x);
   const linear = (tool, args) => {

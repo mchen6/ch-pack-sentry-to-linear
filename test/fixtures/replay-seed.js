@@ -49,7 +49,7 @@ const HOLDER = L.listItem({uuid: L.uuidOf(41), id: `${TEAM_KEY}-41`, url: urlOf(
 function sentry(tool, args) {
   if (tool === 'find_organizations') return sentryResult({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`, name: 'Acme', id: '4500000000000001'}], hasMore: false, nextCursor: null});
   if (tool === 'search_issues') return sentryResult({issues: ITEMS});
-  return sentryResult({issue: {shortId: args.issueId, id: '7000000001', permalink: linkOf(args.issueId)},
+  return sentryResult({issue: {shortId: args.issueId, firstSeen: '2026-11-30T10:00:00Z', id: '7000000001', permalink: linkOf(args.issueId)},
     event: {tags: [{key: 'level', value: 'error'}, {key: 'server_name', value: 'srv-private-7'}],
       exceptions: [{type: 'TimeoutError', stacktrace: {frames: [
         {filename: 'src/upstream.js', absPath: '/home/someone/app/src/upstream.js', function: 'fetchUpstream', lineNo: 42, inApp: true, vars: {token: 'x'}},
