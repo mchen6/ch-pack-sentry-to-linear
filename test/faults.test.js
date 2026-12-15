@@ -95,7 +95,7 @@ function standIn(items, linear, {sentryFails = null, frames = [], limits = {}} =
     if (tool === sentryFails) return unreachable();
     if (tool === 'find_organizations') return sentryResult({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`}], hasMore: false, nextCursor: null});
     if (tool === 'search_issues') return sentryResult({issues: items});
-    return sentryResult({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}],
+    return sentryResult({issue: {shortId: args.issueId, firstSeen: '2026-11-30T10:00:00Z'}, event: {tags: [{key: 'level', value: 'error'}],
       exceptions: frames.length === 0 ? [] : [{stacktrace: {frames}}]}});
   };
   return makeStandIn({sentry, linear, clock, partsDir: PARTS_DIR, limits,

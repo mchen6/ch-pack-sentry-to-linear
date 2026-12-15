@@ -93,13 +93,14 @@ const closeStandIn = (s) => new Promise((resolve) => { if (s == null) return res
 
 // Sentry's answers (structured content, as its MCP server gives it)
 const structured = (body) => ({content: [{type: 'text', text: 'see structuredContent'}], structuredContent: body});
+const FIRST_SEEN = iso(Date.now() - 30 * HOUR);
 const SENTRY = {
   orgs: () => structured({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`}], hasMore: false, nextCursor: null}),
   search: (items) => structured({issues: items}),
   item: (shortId, over = {}) => ({shortId, projectSlug: PROJECT, title: 'TypeError: boom in retry', culprit: 'lib/retry.js in retry',
-    occurrences: 3, usersImpacted: 1, firstSeen: iso(Date.now() - 30 * HOUR), lastSeen: iso(Date.now() - HOUR), assignedTo: null, ...over}),
+    occurrences: 3, usersImpacted: 1, firstSeen: FIRST_SEEN, lastSeen: iso(Date.now() - HOUR), assignedTo: null, ...over}),
   details: (shortId, frames = [{filename: 'lib/retry.js', function: 'retry', lineNo: 12, inApp: true}]) => structured({
-    issue: {shortId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{stacktrace: {frames}}]}})
+    issue: {shortId, firstSeen: FIRST_SEEN}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{stacktrace: {frames}}]}})
 };
 
 const writeJson = (f, v) => { fs.mkdirSync(path.dirname(f), {recursive: true}); fs.writeFileSync(f, JSON.stringify(v)); };
@@ -380,9 +381,9 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
         body: [`Added by countinghouse from Sentry; events through ${dayOf(items[1].lastSeen)}`,
           `New events of ${MATCHED}: ${counts}; last seen ${dayOf(items[1].lastSeen)}.`, `Sentry issue: ${linkOf(MATCHED)}`].join('\n')});
 
-      // Sentry: the org check, one search, then each issue's details in the search's order
+      // Sentry: the org check, one search, then the issues' details, at once
       ordered('sentry', [['find_organizations', ORG], ['search_issues', `is:unresolved project:${PROJECT} lastSeen:-7d`],
-        ['get_issue_details', NEW], ['get_issue_details', MATCHED]]);
+        [['get_issue_details', NEW], ['get_issue_details', MATCHED]]]);
       // Linear: the team; both issues' link searches at once; the new issue's possible-match search; then the writes
       // one at a time -- the create (team, its link searched again, the team's creates of the last day, the save), then
       // the comment (team, its link searched again, the issue, its comments, the save)
@@ -509,7 +510,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
         ['get_team', 'ENG'], ['list_issues', linkOf(NEW)], ['get_issue', A.uuidOf(7)], ['list_comments', A.uuidOf(7)],
         ['get_team', 'ENG'], ['list_issues', linkOf(MATCHED)], ['get_issue', A.uuidOf(1)], ['list_comments', A.uuidOf(1)]]);
       ordered('sentry', [['find_organizations', ORG], ['search_issues', `is:unresolved project:${PROJECT} lastSeen:-7d`],
-        ['get_issue_details', NEW], ['get_issue_details', MATCHED]]);
+        [['get_issue_details', NEW], ['get_issue_details', MATCHED]]]);
       assert.deepStrictEqual(tools('github'), []);
       noErrors();
       // the store is as the first run left it
@@ -792,7 +793,7 @@ test('CI on a release\'s commit with no run listed: GitHub\'s 422 is notInRepo, 
   standIns.sentry.route = async (tool, args) => {
     if (tool === 'find_organizations') return SENTRY.orgs();
     if (tool === 'search_issues') return SENTRY.search([SENTRY.item(GONE, {title: 'TypeError: boom 11'}), SENTRY.item(HIDDEN, {title: 'TypeError: boom 12'})]);
-    return structured({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}, {key: 'release', value: SHA[args.issueId]}],
+    return structured({issue: {shortId: args.issueId, firstSeen: FIRST_SEEN}, event: {tags: [{key: 'level', value: 'error'}, {key: 'release', value: SHA[args.issueId]}],
       exceptions: [{stacktrace: {frames: []}}]}});
   };
   let made = 0;

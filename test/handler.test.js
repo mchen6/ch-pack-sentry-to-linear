@@ -21,7 +21,7 @@ const item = {shortId: 'ACME-API-1', title: TITLE, culprit: 'app.handler', first
 const sentry = (tool, args) => {
   if (tool === 'find_organizations') return result({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`}], hasMore: false, nextCursor: null});
   if (tool === 'search_issues') return result({issues: [item]});
-  return result({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: []}});
+  return result({issue: {shortId: args.issueId, firstSeen: '2026-11-30T10:00:00Z'}, event: {tags: [{key: 'level', value: 'error'}], exceptions: []}});
 };
 // Linear: the team resolves, and every search finds nothing
 const TEAM = 'a1b2c3d4-0000-4000-8000-0123456789ab';
@@ -90,7 +90,7 @@ test('the answer is the report with what was written, failed, may have been made
 test('each issue\'s Sentry project picks its repository from the githubRepos setting, and its frame\'s file is asked', async () => {
   const frames = [{filename: 'app:///lib/db.js', function: 'q', lineNo: 7, inApp: true}];
   const withFrames = (tool, args) => (tool === 'get_issue_details'
-    ? result({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{type: 'Error', value: 'x', stacktrace: {frames}}]}})
+    ? result({issue: {shortId: args.issueId, firstSeen: '2026-11-30T10:00:00Z'}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{type: 'Error', value: 'x', stacktrace: {frames}}]}})
     : sentry(tool, args));
   const s = makeStandIn({sentry: withFrames, linear, clock: () => T0, partsDir: path.join(__dirname, 'fixtures', 'parts'),
     settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}, scenario: {githubRepos: 'acme-api=acme-example/api:src'}}});
@@ -110,7 +110,7 @@ test('a GitHub call not answered by the step\'s cutoff: the issue is unread, and
   try {
     const frames = [{filename: 'lib/db.js', function: 'q', lineNo: 7, inApp: true}];
     const withFrames = (tool, args) => (tool === 'get_issue_details'
-      ? result({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{type: 'Error', value: 'x', stacktrace: {frames}}]}})
+      ? result({issue: {shortId: args.issueId, firstSeen: '2026-11-30T10:00:00Z'}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{type: 'Error', value: 'x', stacktrace: {frames}}]}})
       : sentry(tool, args));
     const s = makeStandIn({sentry: withFrames, linear, clock: () => T0, partsDir: path.join(__dirname, 'fixtures', 'parts'),
       settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}, scenario: {githubRepos: 'acme-api=acme-example/api'}}});
@@ -140,7 +140,7 @@ test('a frame file only plain()\'s mark rule changed is asked by its own name, a
   const {FILE_COMMITS} = require('../lib/github');
   const frames = [{filename: 'lib/__init__.py', function: 'load', lineNo: 3, inApp: true}];
   const withFrames = (tool, args) => (tool === 'get_issue_details'
-    ? result({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{type: 'Error', value: 'x', stacktrace: {frames}}]}})
+    ? result({issue: {shortId: args.issueId, firstSeen: '2026-11-30T10:00:00Z'}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{type: 'Error', value: 'x', stacktrace: {frames}}]}})
     : sentry(tool, args));
   const s = makeStandIn({sentry: withFrames, linear, clock: () => T0, partsDir: path.join(__dirname, 'fixtures', 'parts'),
     settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}, scenario: {githubRepos: 'acme-api=acme-example/api'}}});

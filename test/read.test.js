@@ -17,8 +17,8 @@ const ownOrg = {slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://$
 const item = (n, over = {}) => ({shortId: `ACME-API-${n}`, title: `Fixture error ${n}`, culprit: 'app.handler', firstSeen: '2026-11-30T10:00:00Z',
   lastSeen: '2026-12-01T10:00:00Z', occurrences: 3, usersImpacted: 1, projectSlug: 'acme-api', status: 'unresolved', assignedTo: null, ...over});
 const frame = (file, fn, line) => ({filename: file, function: fn, lineNo: line, inApp: true});
-// get_issue_details' answer, in the shape ch-access-sentry reads: the issue's own short id, one level tag, the frames
-const details = (shortId, frames) => result({issue: {shortId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{type: 'Error', value: 'x', stacktrace: {frames}}]}});
+// get_issue_details' answer, in the shape ch-access-sentry reads: the issue's own short id and first time, one level tag, the frames
+const details = (shortId, frames) => result({issue: {shortId, firstSeen: '2026-11-30T10:00:00Z'}, event: {tags: [{key: 'level', value: 'error'}], exceptions: [{type: 'Error', value: 'x', stacktrace: {frames}}]}});
 
 // Linear: the team resolves, and every search finds nothing
 const TEAM = 'a1b2c3d4-0000-4000-8000-0123456789ab';
@@ -216,4 +216,148 @@ test('a part that fails on the failed jobs\' names is not called again for them:
   const {report} = await readPhase(ctx, input, {clock: () => T0});
   const {state, jobs, more} = report.issues[0].ci;
   assert.deepStrictEqual([refused, state, jobs, more], [1, 'failed', [], 0]);
+});
+
+// A clock that moves only when nothing else is left to do: later(ms, value) answers once the clock has moved that far,
+// the earliest first, and a timer on it is reached when it passes its time. It never moves while a call given to
+// work() is open: a part's own work takes no time on it, however many turns. -> {now, later, timer, work, run(promise)}
+function movedClock() {
+  let t = T0;
+  let working = 0;
+  const waiting = [];
+  const at = (when, value) => new Promise((resolve) => waiting.push({when, resolve: () => resolve(value)}));
+  const timer = (when) => {
+    const w = {when, resolve: null};
+    const reached = new Promise((resolve) => { w.resolve = resolve; });
+    waiting.push(w);
+    return {reached, cancel: () => { if (waiting.includes(w)) waiting.splice(waiting.indexOf(w), 1); }};
+  };
+  const run = async (promise) => {
+    let over = false;
+    const ended = promise.finally(() => { over = true; });
+    ended.catch(() => {});
+    for (;;) {
+      // (a few turns more, for what follows an answer within this process)
+      for (let n = 0; (n < 20 || working > 0) && !over; n = working > 0 ? 0 : n + 1) await new Promise((resolve) => setImmediate(resolve));
+      if (over) return ended;
+      assert.ok(waiting.length > 0, 'nothing is left to wait for');
+      waiting.sort((a, b) => a.when - b.when);
+      const w = waiting.shift();
+      t = Math.max(t, w.when);
+      w.resolve();
+    }
+  };
+  const work = async (fn) => { working++; try { return await fn(); } finally { working--; } };
+  // what is still waiting is let go on to its end
+  const drain = async () => {
+    const idle = new Promise((resolve) => { const look = () => (waiting.length === 0 && working === 0 ? resolve() : setImmediate(look)); look(); });
+    await run(idle);
+  };
+  return {now: () => t, later: (ms, value) => at(t + ms, value), timer, work, run, drain};
+}
+
+// the parts' actions that call a remote
+const REMOTE = new Set(['ch-access-sentry/sentryService.recentIssues', 'ch-access-linear/linearService.team', 'ch-access-linear/linearService.search']);
+
+// A run of readPhase on a moved clock: each details call takes `details` ms, any other call to a remote half a second.
+// fileCommits(args, later) answers GitHub's. -> {report, at: [[what, start, end] of each call, in s from the start], end}
+// searchThrows(query): that search's call throws (onThrow gets the time); the calls still open then go on to their end.
+async function timedRead(items, {details: ms, fileCommits, linear: answers = linear, searchThrows = () => false, onThrow}) {
+  const {FILE_COMMITS} = require('../lib/github');
+  const c = movedClock();
+  const at = [];
+  const timed = (what, wait, fn) => async (tool, args) => {
+    const row = [what(tool, args), (c.now() - T0) / 1000, null];
+    at.push(row);
+    const answer = await fn(tool, args);
+    await c.later(wait(tool));
+    row[2] = (c.now() - T0) / 1000;
+    return answer;
+  };
+  const frames = ['c', 'b', 'a'].map((f, n) => frame(`src/${f}.js`, 'q', n + 1));
+  const sentry = timed((tool) => tool, (tool) => (tool === 'get_issue_details' ? ms : 500), (tool, args) => (tool === 'find_organizations'
+    ? result({organizations: [ownOrg], hasMore: false, nextCursor: null}) : tool === 'search_issues' ? result({issues: items}) : details(args.issueId, frames)));
+  const s = makeStandIn({sentry, linear: timed((tool, args) => (tool !== 'list_issues' ? tool : /^https:/.test(args.query) ? 'link' : 'fallback'), () => 500, answers), clock: c.now,
+    settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}}});
+  const ctx = Object.create(s.ctx, {settings: {value: {...s.ctx.settings, githubRepos: 'acme-api=acme-example/api'}}, call: {value: async (address, args) => {
+    if (REMOTE.has(address)) {
+      const got = await s.ctx.call(address, args);
+      if (typeof args.query === 'string' && searchThrows(args.query)) { onThrow(c.now()); throw new Error('the search failed'); }
+      return got;
+    }
+    if (address !== FILE_COMMITS) return c.work(() => s.ctx.call(address, args));
+    const row = ['commits', (c.now() - T0) / 1000, null];
+    at.push(row);
+    const answer = await fileCommits(args, c.later, c.now);
+    row[2] = (c.now() - T0) / 1000;
+    return answer;
+  }}});
+  sentryClock.now = c.now;
+  try {
+    const read = await c.run(readPhase(ctx, input, {clock: c.now, timer: c.timer}));
+    return {...read, at, end: (c.now() - T0) / 1000};
+  } catch (e) {
+    await c.drain();
+    throw e;
+  } finally {
+    sentryClock.now = () => T0;
+  }
+}
+const commitOf = {sha: 'a'.repeat(40), date: '2026-11-20T10:00:00Z', authorLogin: 'jdoe'};
+const TEN = Array.from({length: 10}, (_, k) => item(k + 1));
+
+test('ten new issues, with Sentry taking 3 s for each one\'s details: GitHub is read for all ten', async () => {
+  const {RESERVE_MS} = require('../lib/github');
+  const r = await timedRead(TEN, {details: 3000, fileCommits: (args, later) => later(500, {output: {commits: [commitOf], more: false}})});
+  assert.deepStrictEqual(r.report.issues.map((i) => i.github.state), Array(10).fill('ok'));
+  assert.strictEqual(r.at.filter((a) => a[0] === 'commits').length, 30);
+  assert.ok(r.end <= (NOT_AFTER - RESERVE_MS - T0) / 1000, 'the write phase\'s time is left whole');
+});
+
+test('the commits are read beside the fallback searches: neither waits for the other', async () => {
+  const of = (r, what) => r.at.filter((a) => a[0] === what).map((a) => a.slice(1));
+  const quick = await timedRead(TEN, {details: 500, fileCommits: (args, later) => later(500, {output: {commits: [commitOf], more: false}})});
+  const links = Math.max(...of(quick, 'link').map((a) => a[1]));
+  assert.strictEqual(Math.min(...of(quick, 'fallback').map((a) => a[0])), links);
+  assert.strictEqual(Math.min(...of(quick, 'commits').map((a) => a[0])), links);
+  // a GitHub call that never answers: every fallback search at the same time as before, and the phase ends at the cutoff
+  const {RESERVE_MS} = require('../lib/github');
+  const stuck = await timedRead(TEN, {details: 500, fileCommits: () => new Promise(() => {})});
+  assert.deepStrictEqual(of(stuck, 'fallback'), of(quick, 'fallback'));
+  assert.deepStrictEqual(stuck.report.issues.map((i) => i.github.state), Array(10).fill('unread'));
+  assert.strictEqual(stuck.end, (NOT_AFTER - RESERVE_MS - T0) / 1000);
+});
+
+test('an issue already known to be undecided is not asked about on GitHub; one its fallback search leaves undecided is left out, the others whole', async () => {
+  const noMatch = (tool, args) => {
+    if (tool === 'get_team') return L.getTeamAnswer();
+    // (the first issue's link search and the second's fallback search: lists not read to their end)
+    if (args.query.endsWith('/ACME-API-1') || /^ACME-API-2 /.test(args.query)) return L.listIssuesAnswer([], {cursor: 'cursor-1'});
+    return L.listIssuesAnswer([]);
+  };
+  const r = await timedRead([item(1), item(2), item(3)], {details: 500, linear: noMatch, fileCommits: (args, later) => later(500, {output: {commits: [commitOf], more: false}})});
+  assert.deepStrictEqual(r.report.issues.map((i) => [i.shortId, i.github.state]), [['ACME-API-3', 'ok']]);
+  assert.deepStrictEqual(r.report.coverage.notChecked.map((n) => n.shortId), ['ACME-API-1', 'ACME-API-2']);
+  assert.strictEqual(r.at.filter((a) => a[0] === 'commits').length, 6);
+});
+
+test('a fallback search that throws fails the run, and no GitHub call starts after it', async () => {
+  let failedAt = null;
+  const started = [];
+  const r = timedRead(TEN, {details: 500, searchThrows: (query) => /^ACME-API-4 /.test(query), onThrow: (t) => { failedAt = t; },
+    fileCommits: (args, later, now) => { started.push(now()); return later(500, {output: {commits: [commitOf], more: false}}); }});
+  await assert.rejects(r, /the search failed/);
+  assert.ok(failedAt != null && started.some((t) => t <= failedAt), 'GitHub was being read when it failed');
+  assert.deepStrictEqual(started.filter((t) => t > failedAt), []);
+});
+
+test('an issue whose details give no first time is listed as not checked with its reason; the nine others are reported', async () => {
+  const noTime = (shortId) => { const d = details(shortId, []); delete d.structuredContent.issue.firstSeen; return result(d.structuredContent); };
+  const sentry = (tool, args) => (tool === 'find_organizations' ? result({organizations: [ownOrg], hasMore: false, nextCursor: null})
+    : tool === 'search_issues' ? result({issues: TEN}) : args.issueId === 'ACME-API-4' ? noTime(args.issueId) : details(args.issueId, []));
+  const s = makeStandIn({sentry, linear, clock: () => T0, settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}}});
+  const {report} = await readPhase(s.ctx, input, {clock: () => T0});
+  assert.deepStrictEqual(report.issues.map((i) => i.shortId), TEN.map((i) => i.shortId).filter((id) => id !== 'ACME-API-4'));
+  for (const i of report.issues) assert.ok(typeof i.draft.body === 'string', i.shortId);
+  assert.deepStrictEqual(report.coverage.notChecked, [{shortId: 'ACME-API-4', what: 'an answer this module can\'t read'}]);
 });

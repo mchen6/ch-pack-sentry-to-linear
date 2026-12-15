@@ -99,7 +99,7 @@ function standIn(items, linear, {clock = () => T0, frames = null} = {}) {
   const sentry = (tool, args) => {
     if (tool === 'find_organizations') return sentryResult({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`}], hasMore: false, nextCursor: null});
     if (tool === 'search_issues') return sentryResult({issues: items});
-    return sentryResult({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: frames == null ? [] : [{type: 'Error', value: 'x', stacktrace: {frames}}]}});
+    return sentryResult({issue: {shortId: args.issueId, firstSeen: '2026-11-30T10:00:00Z'}, event: {tags: [{key: 'level', value: 'error'}], exceptions: frames == null ? [] : [{type: 'Error', value: 'x', stacktrace: {frames}}]}});
   };
   return makeStandIn({sentry, linear, clock, partsDir: PARTS_DIR,
     settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}, ...(frames == null ? {} : {scenario: {githubRepos: 'acme-api=acme-example/api'}})}});
@@ -131,7 +131,7 @@ test.after(() => {
 });
 test.beforeEach(() => fakes.reset());
 
-test('on ch-access-linear\'s own actions: a create, a comment on the issue holding the link, and a create, one write at a time; a second run lists them as earlier writes and writes nothing', async () => {
+test('on ch-access-linear\'s own actions: two creates, then a comment on the issue holding the link, one write at a time; a second run lists them as earlier writes and writes nothing', async () => {
   const dir = await freshStore();
   const holders = {'ACME-API-2': holder('ACME-API-2', 41)};
   const s = standIn([sentryItem(1), sentryItem(2), sentryItem(3)], linearSide({holders}));
@@ -144,16 +144,16 @@ test('on ch-access-linear\'s own actions: a create, a comment on the issue holdi
   // each write's lookup of the team in the settings and its reads, then its save, before the next write's first call
   assert.deepStrictEqual(linearTools(s), [
     'get_team', 'list_issues', 'list_issues', 'save_issue',
-    'get_team', 'list_issues', 'get_issue', 'list_comments', 'save_comment',
-    'get_team', 'list_issues', 'list_issues', 'save_issue']);
+    'get_team', 'list_issues', 'list_issues', 'save_issue',
+    'get_team', 'list_issues', 'get_issue', 'list_comments', 'save_comment']);
 
   const later = () => T0 + HOUR;
   const s2 = standIn([sentryItem(1), sentryItem(2), sentryItem(3)], linearSide({holders}), {clock: later});
   const again = strip(await run(s2, {dir, clock: later}));
   assert.deepStrictEqual(again.writtenEarlier.map((w) => [w.shortId, w.kind, w.identifier, w.url, w.at]), [
     ['ACME-API-1', 'create', 'ENG-90', cutUrlOf('ENG-90'), T0],
-    ['ACME-API-2', 'comment', 'ENG-41', cutUrlOf('ENG-41'), T0],
-    ['ACME-API-3', 'create', 'ENG-91', cutUrlOf('ENG-91'), T0]]);
+    ['ACME-API-3', 'create', 'ENG-91', cutUrlOf('ENG-91'), T0],
+    ['ACME-API-2', 'comment', 'ENG-41', cutUrlOf('ENG-41'), T0]]);   // (in the order they were made)
   assert.deepStrictEqual(saves(s2), []);
   assert.deepStrictEqual([again.written, again.failed, again.drafted, again.mayHaveBeenMade], [[], [], [], []]);
 });

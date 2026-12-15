@@ -1,7 +1,7 @@
 'use strict';
 // The write phase, on the stand-in with every read part's own handler and stand-ins for the write actions, which give
 // any answer, those outside their shape too (test/fixtures/write-fakes.js; test/write-real.test.js runs the actions):
-// one write at a time, most frequent first; what each answer of a write action puts in the run's answer; the refusals
+// one write at a time, the new issues before the comments; what each answer of a write action puts in the run's answer; the refusals
 // that end the phase; earlier calls' writes; and no write for an issue whose match couldn't be decided.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -39,7 +39,7 @@ function standIn(items, routes = {}, {clock = () => T0} = {}) {
   const sentry = (tool, args) => {
     if (tool === 'find_organizations') return sentryResult({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`}], hasMore: false, nextCursor: null});
     if (tool === 'search_issues') return sentryResult({issues: items});
-    return sentryResult({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}], exceptions: []}});
+    return sentryResult({issue: {shortId: args.issueId, firstSeen: '2026-11-30T10:00:00Z'}, event: {tags: [{key: 'level', value: 'error'}], exceptions: []}});
   };
   const page = (x) => (Array.isArray(x) ? L.listIssuesAnswer(x) : x);
   const linear = (tool, args) => {
@@ -78,7 +78,7 @@ test.before(() => { sentryClock.now = () => T0; });
 test.after(() => { sentryClock.now = () => Date.now(); fakes.reset(); });
 test.beforeEach(() => fakes.reset());
 
-test('one write at a time, most frequent first: a create, a comment, and a create naming a completed issue; a possible match and a closed match are drafted; an issue not checked gets none', async () => {
+test('one write at a time, the creates before the comment: a create, a create naming a completed issue, and a comment; a possible match and a closed match are drafted; an issue not checked gets none', async () => {
   const s = standIn([1, 2, 3, 4, 5, 6].map((n) => sentryItem(n)), {link: {
     'ACME-API-2': [linearItem({id: 'ENG-41', description: linkOf('ACME-API-2')})],
     'ACME-API-3': [linearItem({id: 'ENG-42', description: linkOf('ACME-API-3'), statusType: 'completed', completedAt: '2026-11-25T10:00:00Z'})],
@@ -99,20 +99,60 @@ test('one write at a time, most frequent first: a create, a comment, and a creat
   const out = await run(s);
   assert.strictEqual(most, 1, 'never two writes at once');
   assert.deepStrictEqual(writeCalls().map((c) => [c.action, c.input.entry.shortId]),
-    [['createIssue', 'ACME-API-1'], ['addComment', 'ACME-API-2'], ['createIssue', 'ACME-API-3']]);
+    [['createIssue', 'ACME-API-1'], ['createIssue', 'ACME-API-3'], ['addComment', 'ACME-API-2']]);
   for (const c of writeCalls()) {
     assert.deepStrictEqual(Object.keys(c.input).sort(), ['entry', 'notAfter', 'org', 'window'], 'no team: the write tools look it up from their own setting');
     assert.ok(c.input.org === ORG && c.input.notAfter === NOT_AFTER);
     assert.ok(!('draft' in c.input.entry), 'the entry goes without its draft');
   }
-  const seenAgain = writeCalls()[2].input.entry.linear;
+  const seenAgain = writeCalls()[1].input.entry.linear;
   assert.deepStrictEqual([seenAgain.match.id, seenAgain.match.open, seenAgain.possibleMatch], ['ENG-42', false, null], 'a create naming the completed one');
   assert.deepStrictEqual(Object.keys(out).filter((k) => KEYS.includes(k)).sort(), KEYS);
+  answers.sort(([a], [b]) => (a < b ? -1 : 1));   // the list is in the report's order
   assert.deepStrictEqual(out.written, answers.map(([shortId, a]) => ({shortId, kind: a.kind, linearId: a.linearId, identifier: a.identifier ?? null, url: a.url, teamId: a.teamId})));
   assert.deepStrictEqual(out.drafted, [{shortId: 'ACME-API-4', why: 'possibleMatch'}, {shortId: 'ACME-API-5', why: 'closedMatch'}]);
   assert.deepStrictEqual([out.failed, out.mayHaveBeenMade, out.writtenEarlier], [[], [], []]);
   assert.strictEqual(s.writes().length, 3);
   assert.ok(Array.isArray(out.issues) && out.coverage != null, 'the report is in the answer');
+});
+
+// A run whose first `open` issues, the most frequent, each have an open Linear issue, the others none; each write takes 3 s,
+// and the writes start 15 s before the cutoff. answer(action, input) -> what the action answers
+async function laterRun({issues, open, answer}) {
+  const {readPhase} = require('../lib/read');
+  const {writePhase} = require('../lib/write');
+  let t = T0;
+  const ns = Array.from({length: issues}, (_, k) => k + 1);
+  const s = standIn(ns.map((n) => sentryItem(n)), {link: Object.fromEntries(ns.slice(0, open).map((n) => [`ACME-API-${n}`,
+    [linearItem({id: `ENG-${40 + n}`, description: linkOf(`ACME-API-${n}`)})]]))}, {clock: () => t});
+  const read = await readPhase(s.ctx, input, {clock: () => t});
+  t = NOT_AFTER - 15000;
+  fakes.answers = async (action, i) => { t += 3000; return answer(action, i); };
+  return checked(await writePhase(s.ctx, read, {notAfter: NOT_AFTER, clock: () => t}));
+}
+
+test('a later run, the issues already in Linear the most frequent: the new ones are created before any comment, in the report\'s order, and the answer\'s lists keep the report\'s order', async () => {
+  // each comment refused, as on an issue an earlier run created; before, five of them took all the time left
+  const out = await laterRun({issues: 10, open: 8, answer: (action, i) => (action === 'createIssue' ? created(i) : {written: false, why: 'cap', cap: 'afterCreate'})});
+  assert.deepStrictEqual(writeCalls().map((c) => [c.action, c.input.entry.shortId]), [['createIssue', 'ACME-API-9'], ['createIssue', 'ACME-API-10'],
+    ['addComment', 'ACME-API-1'], ['addComment', 'ACME-API-2'], ['addComment', 'ACME-API-3'], ['addComment', 'ACME-API-4']]);
+  assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind]), [['ACME-API-9', 'create'], ['ACME-API-10', 'create']]);
+  assert.deepStrictEqual(out.failed.map((f) => f.shortId), ['ACME-API-1', 'ACME-API-2', 'ACME-API-3', 'ACME-API-4']);
+  assert.deepStrictEqual(out.drafted.map((d) => [d.shortId, d.why]), [5, 6, 7, 8].map((n) => [`ACME-API-${n}`, 'late']));
+  assert.deepStrictEqual(out.issues.map((i) => i.shortId), Array.from({length: 10}, (_, k) => `ACME-API-${k + 1}`));
+});
+
+test('comments and creates both written: each list is in the report\'s order, not the writes\'', async () => {
+  const out = await laterRun({issues: 4, open: 2, answer: (action, i) => (action === 'createIssue' ? created(i) : commented(i))});
+  assert.deepStrictEqual(writeCalls().map((c) => c.input.entry.shortId), ['ACME-API-3', 'ACME-API-4', 'ACME-API-1', 'ACME-API-2']);
+  assert.deepStrictEqual(out.written.map((w) => w.shortId), ['ACME-API-1', 'ACME-API-2', 'ACME-API-3', 'ACME-API-4']);
+});
+
+test('a create that ends the phase ends it for the comments too, more frequent or not: they are drafted without a call', async () => {
+  const out = await laterRun({issues: 4, open: 2, answer: () => ({written: false, why: 'rate'})});
+  assert.deepStrictEqual(writeCalls().map((c) => [c.action, c.input.entry.shortId]), [['createIssue', 'ACME-API-3']]);
+  assert.deepStrictEqual(out.failed.map((f) => [f.shortId, f.why]), [['ACME-API-3', 'rate']]);
+  assert.deepStrictEqual(out.drafted.map((d) => [d.shortId, d.why]), [['ACME-API-1', 'stopped'], ['ACME-API-2', 'stopped'], ['ACME-API-4', 'stopped']]);
 });
 
 test('a write refused for that issue alone: it is listed as failed with its class, and the next issue is still written', async () => {

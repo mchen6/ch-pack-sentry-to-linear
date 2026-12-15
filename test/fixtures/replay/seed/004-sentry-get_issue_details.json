@@ -15,12 +15,13 @@
     "content": [
       {
         "type": "text",
-        "text": "{\"issue\":{\"shortId\":\"ACME-API-2\"},\"event\":{\"tags\":[{\"key\":\"level\",\"value\":\"error\"}],\"exceptions\":[{\"stacktrace\":{\"frames\":[{\"filename\":\"src/upstream.js\",\"absPath\":\"removed\",\"function\":\"fetchUpstream\",\"lineNo\":42,\"inApp\":true},{\"filename\":\"node:internal/timers\",\"function\":\"listOnTimeout\",\"lineNo\":569,\"inApp\":false}]}}]}}"
+        "text": "{\"issue\":{\"shortId\":\"ACME-API-2\",\"firstSeen\":\"2026-11-30T10:00:00Z\"},\"event\":{\"tags\":[{\"key\":\"level\",\"value\":\"error\"}],\"exceptions\":[{\"stacktrace\":{\"frames\":[{\"filename\":\"src/upstream.js\",\"absPath\":\"removed\",\"function\":\"fetchUpstream\",\"lineNo\":42,\"inApp\":true},{\"filename\":\"node:internal/timers\",\"function\":\"listOnTimeout\",\"lineNo\":569,\"inApp\":false}]}}]}}"
       }
     ],
     "structuredContent": {
       "issue": {
-        "shortId": "ACME-API-2"
+        "shortId": "ACME-API-2",
+        "firstSeen": "2026-11-30T10:00:00Z"
       },
       "event": {
         "tags": [

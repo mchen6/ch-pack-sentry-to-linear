@@ -34,7 +34,7 @@ function standIn(items, routes = {}, {team = {}, frames = {}} = {}) {
     if (tool === 'find_organizations') return sentryResult({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`}], hasMore: false, nextCursor: null});
     if (tool === 'search_issues') return sentryResult({issues: items});
     const stack = frames[args.issueId];
-    return sentryResult({issue: {shortId: args.issueId}, event: {tags: [{key: 'level', value: 'error'}],
+    return sentryResult({issue: {shortId: args.issueId, firstSeen: '2026-11-30T10:00:00Z'}, event: {tags: [{key: 'level', value: 'error'}],
       exceptions: stack ? [{type: 'Error', value: 'x', stacktrace: {frames: stack}}] : []}});
   };
   const page = (x) => (Array.isArray(x) ? L.listIssuesAnswer(x) : x);
