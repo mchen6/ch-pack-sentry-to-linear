@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {total} = require('./count');
+const {quoted, wholeTexts} = require('./readback');
 
 const SENTRY_ISSUES = require(path.join(path.dirname(require.resolve('@countinghouse/ch-access-sentry/package.json', {paths: [path.join(__dirname, '..', '..')]})), 'lib', 'issues.js'));
 const LIMIT = 250;
@@ -75,11 +76,12 @@ async function waitFor({seen, want, sleep, tries, every}) {
   throw new Error(`Sentry listed ${n} of the ${want} raised issues in the time the driver waits`);
 }
 
-// E9: the team's issues a search finds holding any raw value, the value itself in the title or description
+// E9: the team's issues a search finds holding any raw value, the value itself in the title or the whole description
 async function searchHits(call, team, values) {
+  const whole = wholeTexts(call);
   let hits = 0;
   for (const v of values) {
-    const items = pageOf(await call('list_issues', {team, query: v, includeArchived: true, limit: LIMIT}), 'issues');
+    const items = await whole(pageOf(await call('list_issues', {team, query: v, includeArchived: true, limit: LIMIT}), 'issues'));
     hits += items.filter((i) => `${i.title || ''}\n${i.description || ''}`.includes(v)).length;
   }
   return hits;
@@ -87,12 +89,12 @@ async function searchHits(call, team, values) {
 
 // E12: the team's issues holding the other issue's link (not a longer link it begins), and their comments
 async function other(call, team, link) {
-  const items = pageOf(await call('list_issues', {team, query: link, includeArchived: true, limit: LIMIT}), 'issues');
+  const items = await wholeTexts(call)(pageOf(await call('list_issues', {team, query: quoted(link), includeArchived: true, limit: LIMIT}), 'issues'));
   const holds = new RegExp(`${link.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?![A-Za-z0-9-])`);
   const holders = items.filter((i) => typeof i.description === 'string' && holds.test(i.description));
   let comments = 0;
   for (const h of holders) comments += pageOf(await call('list_comments', {issueId: h.id, limit: LIMIT}), 'comments').length;
-  return {holders: holders.map((h) => h.identifier).sort(), comments};
+  return {holders: holders.map((h) => h.id).sort(), comments};
 }
 
 // E11: with the team key, a read of one of the other team's issues, its comments, and a comment to it, each expected refused; the

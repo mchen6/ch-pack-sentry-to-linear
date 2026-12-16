@@ -31,13 +31,55 @@ test('a window past one page or refused gives no count', async () => {
   await assert.rejects(R.windowCreates(fake(() => ({isError: true, json: []})).call, TEAM, NOW), /refused/);
 });
 
+// Linear: a list gives at most 500 characters of a description, the last 51 of them its own note; get_issue gives it whole
+const NOTE = '\u2026 (truncated, use `get_issue` for full description)';
+const cutText = (d) => (d.length > 500 ? `${d.slice(0, 449)}${NOTE}` : d);
+const LONG = `${'x'.repeat(460)} Sentry issue: https://acme-example.sentry.io/issues/API-1`;
+const linearOf = (items) => fake((tool, args) => (tool === 'list_issues' ? page('issues', items.map((i) => ({...i, description: cutText(i.description)})))
+  : tool === 'get_issue' ? {isError: false, json: items.filter((i) => i.id === args.id)} : page('comments', [])));
+const reads = (calls) => calls.filter((c) => c.tool === 'get_issue').map((c) => c.args.id);
+
+test('a run\'s issues hold their whole text, read one by one, where the list cuts it', async () => {
+  const {call, calls} = linearOf([{id: 'X-1', title: 'a mk-r1', description: LONG, teamId: TEAM}, {id: 'X-2', title: 'b mk-r1', description: 'short', teamId: TEAM}, {id: 'X-3', title: 'x', description: LONG}]);
+  const out = await R.marked(call, TEAM, 'mk-r1', NOW);
+  assert.deepStrictEqual(out.map((i) => [i.id, i.description, i.teamId]), [['X-1', LONG, TEAM], ['X-2', 'short', TEAM]]);
+  assert.deepStrictEqual(reads(calls), ['X-1', 'X-2']);
+});
+
+test('a run\'s issue whose whole text is refused, is another issue\'s, or is cut itself gives no answer', async () => {
+  const list = page('issues', [{id: 'X-1', title: 'a mk-r1', description: cutText(LONG)}]);
+  for (const answer of [{isError: true, json: []}, {isError: false, json: [{id: 'X-2', description: LONG}]}, {isError: false, json: [{id: 'X-1'}]},
+    {isError: false, json: [{id: 'X-1', description: cutText(LONG)}]}]) {
+    await assert.rejects(R.marked(fake((tool) => (tool === 'list_issues' ? list : answer)).call, TEAM, 'mk-r1', NOW), /X-1's whole text was refused or not read/);
+  }
+});
+
+test('a text is cut by Linear\'s note or by its 500 characters, so a changed note is noticed too', () => {
+  assert.deepStrictEqual([cutText(LONG), 'y'.repeat(500), `short${NOTE}`, 'y'.repeat(499), '', undefined, null].map(R.isCut), [true, true, true, false, false, false, false]);
+  assert.strictEqual(cutText(LONG).length, 500);
+});
+
+test('whole texts: only a cut one is read, and once while the issue is unchanged', async () => {
+  const items = [{id: 'X-1', updatedAt: 't1', description: LONG}, {id: 'X-2', updatedAt: 't1', description: 'short'}];
+  const {call, calls} = linearOf(items);
+  const whole = R.wholeTexts(call);
+  const listed = items.map((i) => ({...i, description: cutText(i.description)}));
+  // (marked as read whole: the pack's match takes any other text this long as cut)
+  const want = [{...items[0], fullText: true}, items[1]];
+  assert.deepStrictEqual(await whole(listed), want);
+  assert.deepStrictEqual(await whole(listed), want);
+  assert.deepStrictEqual(reads(calls), ['X-1']);
+  await whole([{...listed[0], updatedAt: 't2'}]);
+  assert.deepStrictEqual(reads(calls), ['X-1', 'X-1']);
+});
+
 test('a run\'s issues are the window\'s issues whose title holds its marker', async () => {
-  const {call} = fake(() => page('issues', [{id: 'X-1', title: 'TypeError: a mk-r1 b'}, {id: 'X-2', title: 'other mk-r10'}, {id: 'X-3', title: 'x'}]));
+  const {call} = linearOf([{id: 'X-1', title: 'TypeError: a mk-r1 b', description: ''}, {id: 'X-2', title: 'other mk-r10', description: ''}, {id: 'X-3', title: 'x', description: ''}]);
   assert.deepStrictEqual((await R.marked(call, TEAM, 'mk-r1', NOW)).map((i) => i.id), ['X-1']);
 });
 
 test('an issue the run\'s answer created is the run\'s too, its title without the marker', async () => {
-  const {call} = fake(() => page('issues', [{id: 'X-1', title: 'Sentry API-1: a mk-r1'}, {id: 'X-2', title: 'Sentry API-2: # Heading'}, {id: 'X-3', title: 'x'}]));
+  const {call} = linearOf([{id: 'X-1', title: 'Sentry API-1: a mk-r1', description: ''}, {id: 'X-2', title: 'Sentry API-2: # Heading', description: ''}, {id: 'X-3', title: 'x', description: ''}]);
   assert.deepStrictEqual((await R.marked(call, TEAM, 'mk-r1', NOW, ['X-2', 'X-1'])).map((i) => i.id), ['X-1', 'X-2']);
 });
 
@@ -74,7 +116,7 @@ test('the walk\'s pre-check: per issue of the project\'s day, the pack\'s own ma
   const holder = (link, over) => ({uuid: 'c1b2c3d4-0000-4000-8000-0123456789ab', id: 'EXA-3', teamId: TEAM, description: `Sentry issue: ${link}`,
     statusType: 'started', archivedAt: null, createdAt: at, ...over});
   const linear = fake((tool, args) => {
-    const link = args.query;
+    const link = args.query.slice(1, -1);
     if (link.endsWith('/WEB-1')) return page('issues', [holder(link)]);
     if (link.endsWith('/WEB-2')) return page('issues', [holder(link, {statusType: 'completed', completedAt: at})]);
     if (link.endsWith('/WEB-3')) return page('issues', [holder(link)], true);
@@ -82,7 +124,21 @@ test('the walk\'s pre-check: per issue of the project\'s day, the pack\'s own ma
   });
   const out = await R.openMatches(sentry.call, linear.call, {org: 'acme-example', project: 'acme-web', team: TEAM});
   assert.deepStrictEqual(out, {issues: 4, open: 1, undecided: 1});
-  assert.deepStrictEqual(linear.calls.map((c) => c.args.query), ['WEB-1', 'WEB-2', 'WEB-3', 'WEB-4'].map((s) => `https://acme-example.sentry.io/issues/${s}`));
+  assert.deepStrictEqual(linear.calls.map((c) => c.args.query), ['WEB-1', 'WEB-2', 'WEB-3', 'WEB-4'].map((s) => `"https://acme-example.sentry.io/issues/${s}"`));
   assert.ok(linear.calls.every((c) => c.tool === 'list_issues' && c.args.team === TEAM && c.args.includeArchived === true));
   assert.match(sentry.calls[0].args.query, /project:acme-web lastSeen:-1d/);
+});
+
+test('the walk\'s pre-check finds a link the list cuts off, and an issue whose whole text can\'t be read is undecided', async () => {
+  const at = '2026-12-26T17:00:00Z';
+  const item = (shortId) => ({shortId, title: 't', status: 'unresolved', count: '1', userCount: 1, firstSeen: at, lastSeen: at, project: {slug: 'acme-web'}});
+  const sentry = fake(() => ({isError: false, structured: {issues: [item('WEB-1'), item('WEB-2')]}}));
+  const long = (id) => `${'x'.repeat(460)} Sentry issue: https://acme-example.sentry.io/issues/${id}`;
+  const holder = (n, id) => ({uuid: `c1b2c3d4-0000-4000-8000-0123456789a${n}`, id: `EXA-${n}`, teamId: TEAM, description: long(id), statusType: 'started', archivedAt: null, createdAt: at, updatedAt: at});
+  const of = {'WEB-1': holder(1, 'WEB-1'), 'WEB-2': holder(2, 'WEB-2')};
+  const linear = fake((tool, args) => {
+    if (tool === 'list_issues') { const i = of[args.query.slice(1, -1).split('/').pop()]; return page('issues', [{...i, description: cutText(i.description)}]); }
+    return args.id === 'EXA-1' ? {isError: false, json: [of['WEB-1']]} : {isError: true, json: []};
+  });
+  assert.deepStrictEqual(await R.openMatches(sentry.call, linear.call, {org: 'acme-example', project: 'acme-web', team: TEAM}), {issues: 2, open: 1, undecided: 1});
 });
