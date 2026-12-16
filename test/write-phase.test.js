@@ -8,6 +8,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const {makeStandIn} = require('../testing/stand-in');
 const sentryClock = require('@countinghouse/ch-access-sentry/lib/clock');
+const linearClock = require('@countinghouse/ch-access-linear/lib/clock'); // (the search's cutoff for whole texts)
 const fakes = require('./fixtures/write-fakes');
 const {checked} = require('./fixtures/answer-schema');
 
@@ -45,7 +46,7 @@ function standIn(items, routes = {}, {clock = () => T0} = {}) {
   const linear = (tool, args) => {
     if (tool === 'get_team') return L.getTeamAnswer();
     if (tool === 'list_issues') {
-      const m = /^https:\/\/[^/]+\/issues\/(.+)$/.exec(args.query);
+      const m = /^"https:\/\/[^/]+\/issues\/(.+)"$/.exec(args.query);
       if (m != null) return page((routes.link || {})[m[1]] || []);
       return page(routes.fallback ? routes.fallback(args.query) : []);
     }
@@ -74,7 +75,7 @@ const commented = (input, over = {}) => ({written: true, kind: 'comment', linear
 const writeCalls = () => fakes.calls.filter((c) => c.action !== 'pending');
 const KEYS = ['drafted', 'failed', 'mayHaveBeenMade', 'written', 'writtenEarlier'];
 
-test.before(() => { sentryClock.now = () => T0; });
+test.before(() => { sentryClock.now = () => T0; linearClock.now = () => T0; });
 test.after(() => { sentryClock.now = () => Date.now(); fakes.reset(); });
 test.beforeEach(() => fakes.reset());
 

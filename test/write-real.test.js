@@ -10,6 +10,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {makeStandIn} = require('../testing/stand-in');
 const sentryClock = require('@countinghouse/ch-access-sentry/lib/clock');
+const linearClock = require('@countinghouse/ch-access-linear/lib/clock'); // (the search's cutoff for whole texts)
 const fakes = require('./fixtures/write-fakes');
 const {checked} = require('./fixtures/answer-schema');
 const L = require('../testing/linear-answers');
@@ -76,7 +77,7 @@ function linearSide({holders = {}, over = () => undefined} = {}) {
     if (tool === 'get_team') return L.getTeamAnswer();
     if (tool === 'list_issues') {
       if (args.query === undefined) return L.listIssuesAnswer(made);
-      const m = /^https:\/\/[^/]+\/issues\/(.+)$/.exec(args.query);
+      const m = /^"https:\/\/[^/]+\/issues\/(.+)"$/.exec(args.query);
       return L.listIssuesAnswer(m != null && holders[m[1]] != null ? [holders[m[1]]] : []);
     }
     if (tool === 'get_issue') {
@@ -122,10 +123,12 @@ const saves = (s) => s.calls.filter((c) => c.remote === 'linear' && (c.tool === 
 
 test.before(() => {
   sentryClock.now = () => T0;
+  linearClock.now = () => T0;
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ch-pack-write-real-'));
 });
 test.after(() => {
   sentryClock.now = () => Date.now();
+  linearClock.now = () => Date.now();
   fakes.reset();
   fs.rmSync(tmp, {recursive: true, force: true});
 });
@@ -214,8 +217,8 @@ test('Linear\'s answer to a save doesn\'t say what happened (an error, a dropped
 
 test('a write Linear\'s reads refuse for that issue alone fails with its class, and the next issue is still written', async () => {
   const cases = [
-    ['create', 'unread', (tool, args) => (tool === 'list_issues' && args.query === linkOf('ACME-API-1') && box.s.writesFrom != null ? new Error('cut') : undefined)],
-    ['create', 'dup', (tool, args) => (tool === 'list_issues' && args.query === linkOf('ACME-API-1') && box.s.writesFrom != null
+    ['create', 'unread', (tool, args) => (tool === 'list_issues' && args.query === `"${linkOf('ACME-API-1')}"` && box.s.writesFrom != null ? new Error('cut') : undefined)],
+    ['create', 'dup', (tool, args) => (tool === 'list_issues' && args.query === `"${linkOf('ACME-API-1')}"` && box.s.writesFrom != null
       ? L.listIssuesAnswer([holder('ACME-API-1', 43)]) : undefined)],
     ['comment', 'unread', (tool) => (tool === 'get_issue' ? new Error('cut') : undefined)],
     ['comment', 'unread', (tool) => (tool === 'list_comments' ? new Error('cut') : undefined)],
@@ -507,3 +510,38 @@ test('failed jobs\' names that can\'t be cleaned are not shown: the new issue is
   assert.strictEqual(line, `${CI_FAILED}, and no failed job could be named.`);
   assert.ok(!all.includes('deploy-the-thing'));
 });
+
+// The pack's own issue, long enough that Linear's list cuts it (testing/linear-answers.js): a run two days later, when
+// the store has forgotten the create, must know it, with the link on top as it is now and on the last line as it was
+for (const [form, stored] of [['the link on top', (d) => d], ['the link on the last line, as 0.4.3 wrote it', (d) => `${d.split('\n').slice(2).join('\n')}\n${d.split('\n')[0]}`]]) {
+  for (const [how, over, written, drafted] of [['still open: it gets the comment', {}, [['comment', 'ENG-90']], []],
+    ['canceled by then: nothing is written', {statusType: 'canceled', canceledAt: new Date(T0 + HOUR).toISOString()}, [], ['closedMatch']]]) {
+    test(`an issue this pack made, ${form}, two days later, ${how}, and no second one is made`, async () => {
+      const dir = await freshStore();
+      const frames = Array.from({length: 5}, (_, k) => ({filename: `src/checkout/payment/handlers/retry-with-backoff-${k}.js`, function: `sendTheRequestUpstreamAgain${k}`, lineNo: 10 + k, colNo: 1, inApp: true}));
+      let mine = null;
+      const linear = linearSide({over: (tool, args, made) => {
+        if (made.length > 0) mine = {...made[0], description: stored(made[0].description), createdAt: new Date(T0).toISOString(), statusType: 'backlog', ...over};
+        if (tool === 'list_issues' && mine !== null) return args.query === undefined ? L.listIssuesAnswer([]) : L.searchAnswer(args.query, [mine]);
+        if (tool === 'get_issue' && mine !== null) return L.getIssueAnswer(mine);
+        return undefined;
+      }});
+      const runAt = async (t) => {
+        const clock = () => t;
+        linearClock.now = clock;
+        const s = standIn([sentryItem(1)], linear, {clock, frames});
+        fakes.real = realActions(dir, clock);
+        const r = await require('../lib/read').readPhase(s.ctx, {...input, notAfter: t + 37000}, {clock});
+        return checked(await require('../lib/write').writePhase(s.ctx, r, {notAfter: t + 37000, clock}));
+      };
+      const first = await runAt(T0);
+      assert.deepStrictEqual(first.written.map((w) => [w.kind, w.identifier]), [['create', 'ENG-90']]);
+      const next = await runAt(T0 + 49 * HOUR);
+      assert.ok(mine.description.length > 500, 'long enough to be cut');
+      assert.strictEqual(mine.description.split('\n').findIndex((l) => l.startsWith('Sentry issue: ')) === 0, form === 'the link on top');
+      assert.deepStrictEqual(next.written.map((w) => [w.kind, w.identifier]), written, JSON.stringify([next.failed, next.drafted]));
+      assert.deepStrictEqual([next.failed, next.drafted.map((d) => d.why)], [[], drafted]);
+    });
+  }
+}
+test.afterEach(() => { linearClock.now = () => T0; });
