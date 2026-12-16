@@ -62,7 +62,7 @@ function linear() {
     if (tool === 'get_team') return L.getTeamAnswer({key: TEAM_KEY, displayName: TEAM_KEY});
     if (tool === 'list_issues') {
       if (args.query === undefined) return L.listIssuesAnswer(made);
-      return L.listIssuesAnswer(args.query === linkOf('ACME-API-2') ? [HOLDER] : []);
+      return L.listIssuesAnswer(args.query === `"${linkOf('ACME-API-2')}"` ? [HOLDER] : []);
     }
     if (tool === 'get_issue') return args.id === HOLDER.uuid ? L.getIssueAnswer(HOLDER) : new Error('no such issue');
     if (tool === 'list_comments') return L.listCommentsAnswer([]);

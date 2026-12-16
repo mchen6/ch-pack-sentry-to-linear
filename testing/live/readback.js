@@ -20,6 +20,39 @@ function onePage(a, key, what) {
   return body[key];
 }
 
+// A list gives at most 500 characters of a description, Linear's own note at their end; get_issue gives it whole. A text
+// is cut by the note or by its length, so a note in other words is noticed too.
+const CUT_LENGTH = 500;
+const CUT_NOTE = /\(truncated, use `get_issue` for full description\)\s*$/;
+const isCut = (d) => typeof d === 'string' && (d.length >= CUT_LENGTH || CUT_NOTE.test(d));
+
+// a link as a query: in quotation marks Linear's search gives only the issues that hold it, below a list's cut too; without
+// them, every issue that shares its parts
+const quoted = (link) => `"${link}"`;
+
+// a listed issue with its whole description, marked as read whole (fullText) for the pack's match; an answer that is refused, another issue's or cut itself is an error
+async function withWholeText(call, item) {
+  const a = await call('get_issue', {id: item.id});
+  const i = a.isError === false ? (a.json || []).find((j) => j != null && j.id === item.id) : null;
+  if (i == null || typeof i.description !== 'string' || CUT_NOTE.test(i.description)) throw new Error(`${item.id}'s whole text was refused or not read`);
+  return {...item, description: i.description, fullText: true};
+}
+
+// -> (items) -> the items, each cut description replaced by the whole one; an issue is read once while its updatedAt stays
+function wholeTexts(call) {
+  const read = new Map();
+  return async (items) => {
+    const out = [];
+    for (const item of items) {
+      if (!isCut(item.description)) { out.push(item); continue; }
+      const key = JSON.stringify([item.id, item.updatedAt]);
+      if (!read.has(key)) read.set(key, (await withWholeText(call, item)).description);
+      out.push({...item, description: read.get(key), fullText: true});
+    }
+    return out;
+  };
+}
+
 async function teamId(call, key) {
   const a = await call('get_team', {query: key});
   const t = a.isError === false ? (a.json || []).find((j) => j != null && j.key === key && typeof j.id === 'string') : null;
@@ -34,11 +67,13 @@ async function windowCreates(call, team, now) {
 }
 
 // the run's issues in the window: the title holds the marker as a whole word (mk-r1 is not mk-r10's), or the run's
-// answer created it (`made`, its ids, given only when a raised title can have lost the marker)
+// answer created it (`made`, its ids, given only when a raised title can have lost the marker); each with its whole text
 async function marked(call, team, marker, now, made = []) {
   const items = onePage(await call('list_issues', windowArgs(team, now)), 'issues', 'the run\'s issues');
   const word = new RegExp(`(^|[^a-z0-9-])${marker.replace(/[^a-z0-9-]/g, '')}($|[^a-z0-9-])`);
-  return items.filter((i) => (typeof i.title === 'string' && word.test(i.title)) || made.includes(i.id));
+  const out = [];
+  for (const i of items.filter((x) => (typeof x.title === 'string' && word.test(x.title)) || made.includes(x.id))) out.push(await withWholeText(call, i));
+  return out;
 }
 
 // every issue of a team (archived included): its id, updatedAt and comment count, in the list's order
@@ -62,19 +97,22 @@ async function unresolved(call, {org, project, days = 1}) {
 
 // the walk's pre-check: each unresolved issue of the project's window, its link searched in the team and decided by
 // the pack's own match, as the run decides it -> {issues, open (a comment the run would decide), undecided (a list
-// not read to its end, or a match that can't be decided)}
+// not read to its end, a cut text that can't be read whole, or a match that can't be decided)}
 async function openMatches(sentryCall, linearCall, {org, project, team, days = 1}) {
   const a = await sentryCall('search_issues', {organizationSlug: org, regionUrl: SENTRY_ISSUES.REGION_URL,
     query: SENTRY_ISSUES.queryOf([project], days), limit: READ_CAP + 1, sort: 'freq', period: SENTRY_ISSUES.periodOf(days)});
   if (a.isError !== false || a.structured == null || !Array.isArray(a.structured.issues)) throw new Error('Sentry\'s search was refused or not read');
   const out = {issues: a.structured.issues.length, open: 0, undecided: 0};
+  const whole = wholeTexts(linearCall);
   for (const i of a.structured.issues) {
     const link = SENTRY_ISSUES.linkOf(org, i.shortId);
-    const r = await linearCall('list_issues', {team, query: link, includeArchived: true, limit: LIMIT});
+    const r = await linearCall('list_issues', {team, query: quoted(link), includeArchived: true, limit: LIMIT});
     const body = r.isError === false ? bodyWith(r, 'issues') : null;
-    const list = body != null && Array.isArray(body.issues) ? {complete: body.hasNextPage === false, items: body.issues} : {complete: false};
     let kind;
-    try { kind = matchOf(list, {link, team, lastSeen: i.lastSeen}).kind; } catch { kind = 'unread'; }
+    try {
+      const list = body != null && Array.isArray(body.issues) ? {complete: body.hasNextPage === false, items: await whole(body.issues)} : {complete: false};
+      kind = matchOf(list, {link, team, lastSeen: i.lastSeen}).kind;
+    } catch { kind = 'unread'; }
     if (kind === 'open') out.open++;
     else if (kind === 'unread' || kind === 'unclear') out.undecided++;
   }
@@ -91,4 +129,4 @@ async function issueState(call, id) {
   return {title: i.title, description: i.description, statusType: i.statusType, comments: comments.map((c) => ({body: c.body}))};
 }
 
-module.exports = {teamId, windowCreates, marked, listing, unresolved, openMatches, issueState};
+module.exports = {isCut, quoted, wholeTexts, teamId, windowCreates, marked, listing, unresolved, openMatches, issueState};

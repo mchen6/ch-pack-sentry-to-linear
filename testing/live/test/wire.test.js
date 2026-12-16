@@ -150,7 +150,7 @@ test('the walk\'s pre-check searches the project through the Sentry key and each
   const used = s.calls.filter((c) => ['search_issues', 'list_issues'].includes(c.tool));
   assert.deepStrictEqual(used.map((c) => [c.who, c.tool]), [['sentry', 'search_issues'], ['read', 'list_issues']]);
   assert.match(used[0].args.query, /project:worker /);
-  assert.deepStrictEqual([used[1].args.team, used[1].args.query], [TEAM, 'https://acme-example.sentry.io/issues/WORKER-1']);
+  assert.deepStrictEqual([used[1].args.team, used[1].args.query], [TEAM, '"https://acme-example.sentry.io/issues/WORKER-1"']);
 });
 
 test('a walk row\'s secrets and tags: the fixture\'s own entries for the run id and its --only, each line checked and its kinds named by the pinned redact', async () => {

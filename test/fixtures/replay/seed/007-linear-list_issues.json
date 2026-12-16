@@ -7,7 +7,7 @@
   "request": {
     "arguments": {
       "team": "00000000-0000-4000-a000-000000000001",
-      "query": "https://acme-example.sentry.io/issues/ACME-API-1",
+      "query": "\"https://acme-example.sentry.io/issues/ACME-API-1\"",
       "includeArchived": true,
       "limit": 250
     }

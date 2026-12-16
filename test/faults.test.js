@@ -12,6 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {makeStandIn} = require('../testing/stand-in');
 const sentryClock = require('@countinghouse/ch-access-sentry/lib/clock');
+const linearClock = require('@countinghouse/ch-access-linear/lib/clock'); // (the search's cutoff for whole texts)
 const fakes = require('./fixtures/write-fakes');
 const {checked} = require('./fixtures/answer-schema');
 const L = require('../testing/linear-answers');
@@ -67,7 +68,7 @@ function linearSide({holders = {}, made = []} = {}) {
     if (tool === 'get_team') return L.getTeamAnswer();
     if (tool === 'list_issues') {
       if (args.query === undefined) return L.listIssuesAnswer(made);
-      const m = /^https:\/\/[^/]+\/issues\/(.+)$/.exec(args.query);
+      const m = /^"https:\/\/[^/]+\/issues\/(.+)"$/.exec(args.query);
       return L.listIssuesAnswer(m != null && holders[m[1]] != null ? [holders[m[1]]] : []);
     }
     if (tool === 'get_issue') {
@@ -125,6 +126,7 @@ test.before(() => {
 });
 test.after(() => {
   sentryClock.now = () => Date.now();
+  linearClock.now = () => Date.now();
   fakes.reset();
   fs.rmSync(tmp, {recursive: true, force: true});
 });

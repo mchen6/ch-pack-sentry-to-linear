@@ -1,9 +1,11 @@
 'use strict';
-// The action's declared schemas (api.json, schema.json): the input schema refuses what the handler refuses; the
-// answer's report part is ch-step-issue-report's own output schema; the answer is closed and holds no field the
-// runtime reserves; and the largest answer the tests can build stays inside the output schema.
+// The action's declared schemas (api.json, schema.json): the input schema refuses what the handler refuses, except a
+// window from 2 to 29 days that isn't 7 or 14, which the handler alone refuses, with its reason; the answer's report
+// part is ch-step-issue-report's own output schema; the answer is closed and holds no field the runtime reserves; and
+// the largest answer the tests can build stays inside the output schema.
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 const path = require('node:path');
 const {makeStandIn} = require('../testing/stand-in');
 const fakes = require('./fixtures/write-fakes');
@@ -31,7 +33,8 @@ test('api.json points the action at its schemas in schema.json', () => {
 });
 
 test('the input schema takes what the handler takes and refuses what it refuses', () => {
-  for (const good of [{projects: ['acme-api']}, {projects: ['acme-api', 'acme-web', 'acme_jobs'], window: 30}, {projects: ['a'], window: 1}]) {
+  for (const good of [{projects: ['acme-api']}, {projects: ['acme-api', 'acme-web', 'acme_jobs'], window: 30}, {projects: ['a'], window: 1},
+    {projects: ['a'], window: 7}, {projects: ['a'], window: 14}]) {
     assert.ok(input(good), JSON.stringify(good));
   }
   for (const bad of [{projects: ['acme-api'], chain: 'x'}, {projects: ['acme-api'], window: 0}, {projects: ['acme-api'], window: 31},
@@ -39,6 +42,15 @@ test('the input schema takes what the handler takes and refuses what it refuses'
     {projects: ['a', 'b', 'c', 'd']}, {projects: ['Acme-API']}, {projects: ['-acme']}]) {
     assert.ok(!input(bad), JSON.stringify(bad));
   }
+});
+
+test('the window a caller may give is said where it is read: the tool\'s description, the field\'s title and the README', () => {
+  const SEEN = 'Reads the unresolved Sentry issues seen in the last 1, 7, 14 or 30 days (7 if not given) in 1 to 3 projects ';
+  const {description} = api.device.serviceList['urn:ch-packs:serviceID:reportService'].actionList[0];
+  assert.ok(description.startsWith(SEEN), description.slice(0, 160));
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8').split('\n').some((l) => l.startsWith(SEEN)));
+  assert.deepStrictEqual(schema.reportService.sentry_to_linear.input.properties.window,
+    {title: 'how many days back to read: 1, 7, 14 or 30; 7 if not given', type: 'integer', minimum: 1, maximum: 30, default: 7});
 });
 
 test('the answer\'s report part is ch-step-issue-report\'s own output schema', () => {

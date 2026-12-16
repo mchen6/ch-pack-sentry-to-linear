@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const FILE = path.join(__dirname, '..', 'lib', 'match.js');
-const {matchOf, OPEN, holdsLink, holderOf} = require(FILE);
+const {matchOf, OPEN, holdsLink, holderOf, isCut, needsText} = require(FILE);
 
 const TEAM = '0b9f6c1e-2d4a-4c3b-9e8f-1a2b3c4d5e6f';
 const OTHER = '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
@@ -190,4 +190,44 @@ test('the file is pure (no require), and pinned: ch-access-linear holds the same
   const pinned = fs.readFileSync(path.join(__dirname, 'match.sha256'), 'utf8').trim();
   assert.ok(crypto.createHash('sha256').update(fs.readFileSync(FILE)).digest('hex') === pinned,
     "lib/match.js differs from its pin: change it and test/match.sha256 here AND ch-access-linear's copy together");
+});
+
+// Linear's list cuts a long description: 449 characters, then its own words, 500 in all
+const WORDS = '… (truncated, use `get_issue` for full description)';
+const cutTo = (text) => item({description: `${text.slice(0, 500 - WORDS.length)}${WORDS}`});
+
+test('a cut text that surely shows the whole link holds it; any other cut one leaves the list unread, and needs its text', () => {
+  const top = cutTo(`Sentry issue: ${LINK}\n${'x'.repeat(600)}`);
+  assert.deepStrictEqual([run([top]).kind, needsText(top, {link: LINK, team: TEAM})], ['open', null]);
+  for (const [name, text] of [['no link', 'x'.repeat(600)], ['a longer link cut right after this one\'s characters', `${'x'.repeat(449 - LINK.length)}${LINK}`], ['the link close to the cut', `${'x'.repeat(400 - LINK.length)} ${LINK} ${'y'.repeat(200)}`]]) {
+    const i = cutTo(text);
+    assert.deepStrictEqual([run([i]), run([item(), i]), needsText(i, {link: LINK, team: TEAM})], [{kind: 'unread'}, {kind: 'unread'}, 'must'], name);
+    assert.deepStrictEqual(holderOf(i, {link: LINK, team: TEAM}), {holder: false, cut: true});
+  }
+});
+
+test('cut is told by Linear\'s words, or by 500 characters when the words change; a text read whole is cut only when it says so', () => {
+  assert.deepStrictEqual([item({description: 'x'.repeat(499)}), item({description: 'x'.repeat(500)}), item({description: 'x'.repeat(900)}), item({description: `short${WORDS}`}),
+    item({description: 'x'.repeat(900), fullText: true}), item({description: `${'x'.repeat(900)}${WORDS}`, fullText: true}), item({description: null}), null].map(isCut),
+  [false, true, true, true, false, true, false, false]);
+  assert.strictEqual(run([item({description: `${'x'.repeat(900)} ${LINK}`, fullText: true})]).kind, 'open');
+  assert.strictEqual(run([item({description: 'x'.repeat(900), fullText: true})]).kind, 'none');
+});
+
+test('a cut item of another team, or with no uuid, needs no text and decides nothing', () => {
+  for (const over of [{teamId: OTHER}, {uuid: 'ENG-1'}]) {
+    const i = item({description: 'x'.repeat(600), ...over});
+    assert.deepStrictEqual([run([i]).kind, needsText(i, {link: LINK, team: TEAM})], ['none', null]);
+  }
+});
+
+test('a cut issue made for a longer link that starts with ours is read if there is room, and unread it is none; ours shown anywhere, or any other first line, must be read', () => {
+  const need = (first, rest = '') => {
+    const i = cutTo(`Sentry issue: ${first}\n\n${rest}${'x'.repeat(600)}`);
+    return [needsText(i, {link: LINK, team: TEAM}), run([i]).kind];
+  };
+  for (const first of [`${LINK}B`, `[${LINK}B](<${LINK}B>)`, `[${LINK}B](${LINK}B)`]) assert.deepStrictEqual(need(first), ['ifRoom', 'none'], first);
+  for (const first of [`${LINK}B and others`, `[${LINK}B](<${LINK}C>)`, 'https://acme-example.sentry.io/issues/OTHER-9', 'https://acme-example.sentry.io/issues/6789012345/',
+    'https://other-example.sentry.io/issues/ACME-API-1AB']) assert.deepStrictEqual(need(first), ['must', 'unread'], first);
+  assert.deepStrictEqual(need(`${LINK}B`, `${'x'.repeat(405 - 2 * LINK.length)} ${LINK} `), ['must', 'unread']);
 });

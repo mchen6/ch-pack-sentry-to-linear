@@ -8,14 +8,14 @@
     "arguments": {
       "team": "00000000-0000-4000-a000-000000000001",
       "title": "Sentry ACME-API-1: TimeoutError: upstream request 1 exceeded",
-      "description": "Sentry's title:\n```\nTimeoutError: upstream request 1 exceeded\n```\n\n99 events from 2026-11-24 to 2026-12-01, 1 user affected (Sentry's counts). First seen 2026-11-30, last seen 2026-12-01.\nIn-app frames:\n```\nsrc/upstream.js:42 in fetchUpstream\n```\nNo commit could be checked (no GitHub repository is set for this Sentry project).\nSentry issue: https://acme-example.sentry.io/issues/ACME-API-1"
+      "description": "Sentry issue: https://acme-example.sentry.io/issues/ACME-API-1\n\nSentry's title:\n```\nTimeoutError: upstream request 1 exceeded\n```\n\n99 events from 2026-11-24 to 2026-12-01, 1 user affected (Sentry's counts). First seen 2026-11-30, last seen 2026-12-01.\nIn-app frames:\n```\nsrc/upstream.js:42 in fetchUpstream\n```\nNo commit could be checked (no GitHub repository is set for this Sentry project)."
     }
   },
   "result": {
     "content": [
       {
         "type": "text",
-        "text": "{\"id\":\"ENG-90\",\"uuid\":\"00000000-0000-4000-a000-000000000003\",\"title\":\"Sentry ACME-API-1: TimeoutError: upstream request 1 exceeded\",\"description\":\"Sentry's title:\\n```\\nTimeoutError: upstream request 1 exceeded\\n```\\n\\n99 events from 2026-11-24 to 2026-12-01, 1 user affected (Sentry's counts). First seen 2026-11-30, last seen 2026-12-01.\\nIn-app frames:\\n```\\nsrc/upstream.js:42 in fetchUpstream\\n```\\nNo commit could be checked (no GitHub repository is set for this Sentry project).\\nSentry issue: https://acme-example.sentry.io/issues/ACME-API-1\",\"url\":\"https://linear.app/acme-example/issue/ENG-90/fixture\",\"teamId\":\"00000000-0000-4000-a000-000000000001\",\"statusType\":\"backlog\",\"createdAt\":\"2026-12-10T08:00:00.000Z\",\"archivedAt\":null,\"completedAt\":null,\"canceledAt\":null,\"attachments\":[]}"
+        "text": "{\"id\":\"ENG-90\",\"uuid\":\"00000000-0000-4000-a000-000000000003\",\"title\":\"Sentry ACME-API-1: TimeoutError: upstream request 1 exceeded\",\"description\":\"Sentry issue: https://acme-example.sentry.io/issues/ACME-API-1\\n\\nSentry's title:\\n```\\nTimeoutError: upstream request 1 exceeded\\n```\\n\\n99 events from 2026-11-24 to 2026-12-01, 1 user affected (Sentry's counts). First seen 2026-11-30, last seen 2026-12-01.\\nIn-app frames:\\n```\\nsrc/upstream.js:42 in fetchUpstream\\n```\\nNo commit could be checked (no GitHub repository is set for this Sentry project).\",\"url\":\"https://linear.app/acme-example/issue/ENG-90/fixture\",\"teamId\":\"00000000-0000-4000-a000-000000000001\",\"statusType\":\"backlog\",\"createdAt\":\"2026-12-10T08:00:00.000Z\",\"archivedAt\":null,\"completedAt\":null,\"canceledAt\":null,\"attachments\":[]}"
       }
     ]
   }

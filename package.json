@@ -1,6 +1,6 @@
 {
   "name": "@countinghouse/ch-pack-sentry-to-linear",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "countinghouse pack: Sentry's errors into Linear issues and comments, written only through ch-access-linear's write tools.",
   "license": "Apache-2.0",
   "repository": {
@@ -59,13 +59,13 @@
     "validate": "node scripts/validate.js"
   },
   "devDependencies": {
-    "@countinghouse/ch-access-github": "github:mchen6/ch-access-github#2def9d4c929499ad8bb5f0d8a2d7742f99ba34b1",
-    "@countinghouse/ch-access-linear": "github:mchen6/ch-access-linear#b58a6f561259cbc39980efe515ae3f2c0257d9be",
-    "@countinghouse/ch-access-sentry": "github:mchen6/ch-access-sentry#5033638ebd1452c75de7355194b897126fd978e0",
-    "@countinghouse/ch-step-issue-report": "github:mchen6/ch-step-issue-report#c82302643675bb68e0d68c711890f20a0a229eef",
+    "@countinghouse/ch-access-github": "github:mchen6/ch-access-github#6fcb10608c8bff13b96012d1b470a9b23a7c0429",
+    "@countinghouse/ch-access-linear": "github:mchen6/ch-access-linear#f35232f33f15dc52be94d8f835d627d590385ed8",
+    "@countinghouse/ch-access-sentry": "github:mchen6/ch-access-sentry#ec59afb31a3924494b89cc33b223a3733cdd642c",
+    "@countinghouse/ch-step-issue-report": "github:mchen6/ch-step-issue-report#66533feec903aeff16edc27138e5f08cbf11a984",
     "@countinghouse/ch-step-log-clean": "github:mchen6/ch-step-log-clean#d04ea8d2c3fc65c700d5bc0978ac595ea55dcabe",
     "@countinghouse/ch-step-redact": "github:mchen6/ch-step-redact#a605d236318c6d6842979fcacca8d88f7c37655c",
     "ajv": "^8.20.0",
-    "countinghouse": "github:mchen6/countinghouse#2c715bd457d8531409310dc6059c520dcf8a1656"
+    "countinghouse": "github:mchen6/countinghouse#798cae92f0a34d231bbef1ad884c2c6c83402300"
   }
 }

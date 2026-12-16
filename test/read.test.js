@@ -6,6 +6,7 @@ const assert = require('node:assert');
 const crypto = require('node:crypto');
 const {makeStandIn} = require('../testing/stand-in');
 const sentryClock = require('@countinghouse/ch-access-sentry/lib/clock');
+const linearClock = require('@countinghouse/ch-access-linear/lib/clock'); // (the search's cutoff for whole texts)
 const {PH} = require('../lib/batch');
 
 const ORG = 'acme-example';
@@ -38,8 +39,8 @@ function standIn(items, framesByShortId) {
 const readPhase = (...a) => require('../lib/read').readPhase(...a);
 const input = {projects: ['acme-api'], days: 14, notAfter: NOT_AFTER};
 
-test.before(() => { sentryClock.now = () => T0; });
-test.after(() => { sentryClock.now = () => Date.now(); });
+test.before(() => { sentryClock.now = () => T0; linearClock.now = () => T0; });
+test.after(() => { sentryClock.now = () => Date.now(); linearClock.now = () => Date.now(); });
 
 // the free-text fields, in the order the read path sends them: per issue its title, culprit and assignee, then each
 // frame's file and function (recentIssues gives the frames innermost first)
@@ -277,7 +278,7 @@ async function timedRead(items, {details: ms, fileCommits, linear: answers = lin
   const frames = ['c', 'b', 'a'].map((f, n) => frame(`src/${f}.js`, 'q', n + 1));
   const sentry = timed((tool) => tool, (tool) => (tool === 'get_issue_details' ? ms : 500), (tool, args) => (tool === 'find_organizations'
     ? result({organizations: [ownOrg], hasMore: false, nextCursor: null}) : tool === 'search_issues' ? result({issues: items}) : details(args.issueId, frames)));
-  const s = makeStandIn({sentry, linear: timed((tool, args) => (tool !== 'list_issues' ? tool : /^https:/.test(args.query) ? 'link' : 'fallback'), () => 500, answers), clock: c.now,
+  const s = makeStandIn({sentry, linear: timed((tool, args) => (tool !== 'list_issues' ? tool : /^"https:/.test(args.query) ? 'link' : 'fallback'), () => 500, answers), clock: c.now,
     settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}}});
   const ctx = Object.create(s.ctx, {settings: {value: {...s.ctx.settings, githubRepos: 'acme-api=acme-example/api'}}, call: {value: async (address, args) => {
     if (REMOTE.has(address)) {
@@ -301,6 +302,7 @@ async function timedRead(items, {details: ms, fileCommits, linear: answers = lin
     throw e;
   } finally {
     sentryClock.now = () => T0;
+    linearClock.now = () => T0;
   }
 }
 const commitOf = {sha: 'a'.repeat(40), date: '2026-11-20T10:00:00Z', authorLogin: 'jdoe'};
@@ -332,7 +334,7 @@ test('an issue already known to be undecided is not asked about on GitHub; one i
   const noMatch = (tool, args) => {
     if (tool === 'get_team') return L.getTeamAnswer();
     // (the first issue's link search and the second's fallback search: lists not read to their end)
-    if (args.query.endsWith('/ACME-API-1') || /^ACME-API-2 /.test(args.query)) return L.listIssuesAnswer([], {cursor: 'cursor-1'});
+    if (args.query.endsWith('/ACME-API-1"') || /^ACME-API-2 /.test(args.query)) return L.listIssuesAnswer([], {cursor: 'cursor-1'});
     return L.listIssuesAnswer([]);
   };
   const r = await timedRead([item(1), item(2), item(3)], {details: 500, linear: noMatch, fileCommits: (args, later) => later(500, {output: {commits: [commitOf], more: false}})});

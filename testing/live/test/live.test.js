@@ -85,9 +85,22 @@ test('a search hit counts only an issue that holds the raw value', async () => {
 
 test('the other issue\'s holders are the team\'s issues holding its link, with their comments', async () => {
   const link = 'https://acme-example.sentry.io/issues/API-2';
-  const {call} = fake((tool) => (tool === 'list_issues' ? page('issues', [{id: 'u1', identifier: 'EXA-1', description: `x ${link}`}, {id: 'u2', identifier: 'EXA-2', description: `${link}0`}])
+  const {call, calls} = fake((tool) => (tool === 'list_issues' ? page('issues', [{id: 'EXA-1', description: `x ${link}`}, {id: 'EXA-2', description: `${link}0`}])
     : page('comments', [{body: 'a'}])));
   assert.deepStrictEqual(await L.other(call, 'team', link), {holders: ['EXA-1'], comments: 1});
+  // (in quotation marks: only the issues that hold it, below a list's cut too)
+  assert.strictEqual(calls[0].args.query, `"${link}"`);
+});
+
+test('a raw value, and the other issue\'s link, are found where the list cuts the text off', async () => {
+  const link = 'https://acme-example.sentry.io/issues/API-2';
+  const whole = {id: 'EXA-1', title: 't', updatedAt: 't1', description: `${'x'.repeat(460)} v1 ${link}`};
+  const {call, calls} = fake((tool) => (tool === 'list_issues' ? page('issues', [{...whole, description: `${whole.description.slice(0, 449)}\u2026 (truncated, use \`get_issue\` for full description)`}])
+    : tool === 'get_issue' ? {isError: false, json: [whole]} : page('comments', [])));
+  assert.strictEqual(await L.searchHits(call, 'team', ['v1', 'v2']), 1);
+  // (one read for both values)
+  assert.strictEqual(calls.filter((c) => c.tool === 'get_issue').length, 1);
+  assert.deepStrictEqual(await L.other(call, 'team', link), {holders: ['EXA-1'], comments: 0});
 });
 
 test('E11\'s refused calls log a line before the write and answer each tool\'s result', async () => {

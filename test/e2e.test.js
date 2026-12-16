@@ -47,6 +47,8 @@ const iso = (ms) => new Date(ms).toISOString();
 const dayOf = (isoTime) => isoTime.slice(0, 10);
 // a Sentry issue's link, as the scenario writes it and searches Linear for it
 const linkOf = (shortId) => `https://${ORG}.sentry.io/issues/${shortId}`;
+// the search by a link, as it reaches Linear
+const quoted = (shortId) => `"${linkOf(shortId)}"`;
 // ch-access-linear's store, in its data directory under a runtime's home
 const dataOf = (home) => path.join(home, 'module_data', '@countinghouse', 'ch-access-linear', 'data');
 // the frame of a write not made for its own issue alone, as cleared
@@ -328,7 +330,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       const out = r.structuredContent;
       for (const k of ['issues', 'written', 'writtenEarlier', 'failed', 'mayHaveBeenMade', 'drafted']) assert.deepStrictEqual(out[k], [], k);
       assert.deepStrictEqual(out.coverage, {issuesListed: 0, calls: 2, deadlineHit: false, notChecked: []});
-      assert.strictEqual(out.summary, 'No Sentry issue in the window.');
+      assert.strictEqual(out.summary, 'Sentry returned no unresolved issue in the window for the projects asked. If you expected some, check the project names, and that your Sentry key\'s user is a member of those projects.');
       assert.deepStrictEqual(tools('sentry'), ['find_organizations', 'search_issues']);
       assert.deepStrictEqual(standIns.sentry.calls[1].args, {organizationSlug: ORG, regionUrl: 'https://us.sentry.io',
         query: `is:unresolved project:${PROJECT} lastSeen:-7d`, limit: 10, sort: 'freq', period: '7d'});
@@ -337,6 +339,18 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       noErrors();
     });
 
+    // (the schema lets 3 through; the handler refuses it, and its words reach the caller)
+    await t.test('a window of 3 days: the call is refused with the reason, and nothing is called', async () => {
+      reset();
+      for (const name of Object.keys(standIns)) standIns[name].route = async (tool) => { throw new Error(`no ${tool} call is expected`); };
+      const r = await rt.run({projects: [PROJECT], window: 3});
+      assert.strictEqual(r.isError, true, JSON.stringify(r).slice(0, 800));
+      assert.strictEqual((r._meta || {})['countinghouse/code'], 'INPUT_REJECTED', JSON.stringify(r).slice(0, 800));
+      assert.ok(r.content[0].text.includes('window must be 1, 7, 14 or 30 days: for another number, Sentry\'s event counts would cover more days than the window'),
+        JSON.stringify(r).slice(0, 800));
+      assert.deepStrictEqual([tools('sentry'), tools('linear'), tools('github')], [[], [], []]);
+      noErrors();
+    });
 
     await t.test('a new issue is created and an issue matching an open Linear one gets a comment', async () => {
       reset();
@@ -355,7 +369,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
         description: `Sentry issue: [${linkOf(MATCHED)}](<${linkOf(MATCHED)}>)`, createdAt: iso(Date.now() - 48 * HOUR)});
       standIns.linear.route = async (tool, args) => {
         if (tool === 'get_team') return A.getTeamAnswer();
-        if (tool === 'list_issues') return A.listIssuesAnswer(args.query === linkOf(MATCHED) ? [holder] : []);
+        if (tool === 'list_issues') return A.listIssuesAnswer(args.query === quoted(MATCHED) ? [holder] : []);
         if (tool === 'save_issue') return A.saveIssueAnswer({id: 'ENG-7', uuid: A.uuidOf(7), title: args.title, description: args.description,
           url: 'https://linear.app/acme-example/issue/ENG-7/sentry-acme-api-1-error-request-refused'});
         if (tool === 'get_issue') return A.getIssueAnswer(holder);
@@ -373,10 +387,10 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       const counts = `3 events from ${from} to ${to}, 1 user affected (Sentry's counts)`;
       const draftOf = (id) => out.issues.find((x) => x.shortId === id).draft;
       assert.deepStrictEqual(draftOf(NEW), {kind: 'issue', title: `Sentry ${NEW}: Error: request refused with <githubToken>`,
-        body: ['Sentry\'s title:', '```', 'Error: request refused with <githubToken>', '```', '',
+        body: [`Sentry issue: ${linkOf(NEW)}`, '', 'Sentry\'s title:', '```', 'Error: request refused with <githubToken>', '```', '',
           `${counts}. First seen ${dayOf(items[0].firstSeen)}, last seen ${dayOf(items[0].lastSeen)}.`,
           'In-app frames:', '```', 'lib/retry.js:12 in retry', '```',
-          'No commit could be checked (no GitHub repository is set for this Sentry project).', `Sentry issue: ${linkOf(NEW)}`].join('\n')});
+          'No commit could be checked (no GitHub repository is set for this Sentry project).'].join('\n')});
       assert.deepStrictEqual(draftOf(MATCHED), {kind: 'comment', on: 'ENG-1',
         body: [`Added by countinghouse from Sentry; events through ${dayOf(items[1].lastSeen)}`,
           `New events of ${MATCHED}: ${counts}; last seen ${dayOf(items[1].lastSeen)}.`, `Sentry issue: ${linkOf(MATCHED)}`].join('\n')});
@@ -387,9 +401,9 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       // Linear: the team; both issues' link searches at once; the new issue's possible-match search; then the writes
       // one at a time -- the create (team, its link searched again, the team's creates of the last day, the save), then
       // the comment (team, its link searched again, the issue, its comments, the save)
-      ordered('linear', [['get_team', 'ENG'], [['list_issues', linkOf(NEW)], ['list_issues', linkOf(MATCHED)]], ['list_issues', `${NEW} request`],
-        ['get_team', 'ENG'], ['list_issues', linkOf(NEW)], ['list_issues', 'createdAt'], ['save_issue', null],
-        ['get_team', 'ENG'], ['list_issues', linkOf(MATCHED)], ['get_issue', A.uuidOf(1)], ['list_comments', A.uuidOf(1)], ['save_comment', A.uuidOf(1)]]);
+      ordered('linear', [['get_team', 'ENG'], [['list_issues', quoted(NEW)], ['list_issues', quoted(MATCHED)]], ['list_issues', `${NEW} request`],
+        ['get_team', 'ENG'], ['list_issues', quoted(NEW)], ['list_issues', 'createdAt'], ['save_issue', null],
+        ['get_team', 'ENG'], ['list_issues', quoted(MATCHED)], ['get_issue', A.uuidOf(1)], ['list_comments', A.uuidOf(1)], ['save_comment', A.uuidOf(1)]]);
       assert.deepStrictEqual(tools('github'), []);
       noErrors();
 
@@ -439,7 +453,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       assert.deepStrictEqual(out.drafted.map(({text, ...d}) => d), [{shortId: NEW[1], why: 'capped'}]);
       assert.deepStrictEqual([out.summary, out.failed[0].text, out.drafted[0].text], [
         '2 Sentry issues in the window, most frequent first: 2 with none (1 not written, 1 drafted).',
-        'Pack 2 has reached its limit on new issues in this team (at most 20 for each Sentry organization in any 24 hours), so the rest of the new issues are drafts.',
+        'This pack has reached its limit on new issues in this team (at most 20 for each Sentry organization in any 24 hours), so the rest of the new issues are drafts.',
         'Drafted: new issues aren\'t being written in this run (see above).']);
       assert.deepStrictEqual(out.writtenEarlier.map((w) => w.text), made.map((m) => `Written by an earlier run in about the last day: ${m.identifier}`));
       for (const k of ['written', 'mayHaveBeenMade']) assert.deepStrictEqual(out[k], [], k);
@@ -451,9 +465,9 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
         assert.ok(i != null && typeof i.draft === 'object' && i.draft != null && JSON.stringify(i.draft).includes(linkOf(id)), `${id}: ${JSON.stringify(i)}`);
       }
       // Linear: the reads, then one create's checks up to its limit's read-back; no save of any kind
-      ordered('linear', [['get_team', 'ENG'], [['list_issues', linkOf(NEW[0])], ['list_issues', linkOf(NEW[1])]],
+      ordered('linear', [['get_team', 'ENG'], [['list_issues', quoted(NEW[0])], ['list_issues', quoted(NEW[1])]],
         [['list_issues', `${NEW[0]} TypeError`], ['list_issues', `${NEW[1]} TypeError`]],
-        ['get_team', 'ENG'], ['list_issues', linkOf(NEW[0])], ['list_issues', 'createdAt']]);
+        ['get_team', 'ENG'], ['list_issues', quoted(NEW[0])], ['list_issues', 'createdAt']]);
       assert.deepStrictEqual(tools('github'), []);
       noErrors();
       // the store is as it was: no intent opened, no record added
@@ -480,7 +494,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
         description: `Sentry issue: [${linkOf(MATCHED)}](<${linkOf(MATCHED)}>)`, createdAt: iso(Date.now() - 48 * HOUR)});
       standIns.linear.route = async (tool, args) => {
         if (tool === 'get_team') return A.getTeamAnswer();
-        if (tool === 'list_issues') return A.listIssuesAnswer(args.query === linkOf(NEW) ? [created] : args.query === linkOf(MATCHED) ? [holder] : []);
+        if (tool === 'list_issues') return A.listIssuesAnswer(args.query === quoted(NEW) ? [created] : args.query === quoted(MATCHED) ? [holder] : []);
         if (tool === 'get_issue') return A.getIssueAnswer(args.id === A.uuidOf(7) ? created : holder);
         if (tool === 'list_comments') return A.listCommentsAnswer(args.issueId === A.uuidOf(1) ? [A.comment({id: A.uuidOf(901), body: firstRun.comment, createdAt: madeAt(MATCHED)})] : []);
         throw new Error(`no ${tool} call is expected`);
@@ -496,8 +510,8 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       assert.deepStrictEqual(out.writtenEarlier.map((w) => [w.shortId, w.kind, w.identifier]), [[NEW, 'create', 'ENG-7'], [MATCHED, 'comment', 'ENG-1']]);
       assert.deepStrictEqual([out.summary, ...out.failed.map((f) => f.text), ...out.writtenEarlier.map((w) => w.text)], [
         '2 Sentry issues in the window, most frequent first: 2 with a Linear issue (not written).',
-        `Not written: pack 2 created this Linear issue in the last day, so it adds no comment to it yet. ${AFTER}`,
-        `Not written: pack 2 already commented on this Linear issue in the last day. ${AFTER}`,
+        `Not written: this pack created this Linear issue in the last day, so it adds no comment to it yet. ${AFTER}`,
+        `Not written: this pack already commented on this Linear issue in the last day. ${AFTER}`,
         'Written by an earlier run in about the last day: ENG-7 https://linear.app/acme-example/issue/ENG-7',
         'Written by an earlier run in about the last day: ENG-1 https://linear.app/acme-example/issue/ENG-1']);
       for (const id of [NEW, MATCHED]) {
@@ -506,9 +520,9 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       }
       // Linear: both issues are matched (no possible-match search); each comment's checks read the issue and its
       // comments, and nothing is saved
-      ordered('linear', [['get_team', 'ENG'], [['list_issues', linkOf(NEW)], ['list_issues', linkOf(MATCHED)]],
-        ['get_team', 'ENG'], ['list_issues', linkOf(NEW)], ['get_issue', A.uuidOf(7)], ['list_comments', A.uuidOf(7)],
-        ['get_team', 'ENG'], ['list_issues', linkOf(MATCHED)], ['get_issue', A.uuidOf(1)], ['list_comments', A.uuidOf(1)]]);
+      ordered('linear', [['get_team', 'ENG'], [['list_issues', quoted(NEW)], ['list_issues', quoted(MATCHED)]],
+        ['get_team', 'ENG'], ['list_issues', quoted(NEW)], ['get_issue', A.uuidOf(7)], ['list_comments', A.uuidOf(7)],
+        ['get_team', 'ENG'], ['list_issues', quoted(MATCHED)], ['get_issue', A.uuidOf(1)], ['list_comments', A.uuidOf(1)]]);
       ordered('sentry', [['find_organizations', ORG], ['search_issues', `is:unresolved project:${PROJECT} lastSeen:-7d`],
         [['get_issue_details', NEW], ['get_issue_details', MATCHED]]]);
       assert.deepStrictEqual(tools('github'), []);
@@ -555,7 +569,7 @@ test('a read-only Linear key: the save is refused with 403, the answer gives dra
   const forbidden = () => ({isError: true, content: [{type: 'text', text: JSON.stringify({status: 403, message: 'a stand-in refusal'})}]});
   standIns.linear.route = async (tool, args) => {
     if (tool === 'get_team') return A.getTeamAnswer();
-    if (tool === 'list_issues') return A.listIssuesAnswer(args.query === linkOf(MATCHED) ? [holder] : []);
+    if (tool === 'list_issues') return A.listIssuesAnswer(args.query === quoted(MATCHED) ? [holder] : []);
     if (tool === 'get_issue') return A.getIssueAnswer(holder);
     if (tool === 'list_comments') return A.listCommentsAnswer([]);
     if (tool === 'save_issue' || tool === 'save_comment') return forbidden();
@@ -578,8 +592,8 @@ test('a read-only Linear key: the save is refused with 403, the answer gives dra
     assert.ok(i != null && i.draft != null && JSON.stringify(i.draft).includes(linkOf(id)), `${id}: ${JSON.stringify(i)}`);
   }
   // Linear: the reads, then the create's checks and its save, refused; no comment is tried
-  ordered('linear', [['get_team', 'ENG'], [['list_issues', linkOf(NEW)], ['list_issues', linkOf(MATCHED)]], ['list_issues', `${NEW} TypeError`],
-    ['get_team', 'ENG'], ['list_issues', linkOf(NEW)], ['list_issues', 'createdAt'], ['save_issue', null]]);
+  ordered('linear', [['get_team', 'ENG'], [['list_issues', quoted(NEW)], ['list_issues', quoted(MATCHED)]], ['list_issues', `${NEW} TypeError`],
+    ['get_team', 'ENG'], ['list_issues', quoted(NEW)], ['list_issues', 'createdAt'], ['save_issue', null]]);
   assert.deepStrictEqual(tools('github'), []);
   noErrors();
   // a refused save leaves no intent open and no record
@@ -670,7 +684,7 @@ test('sentryOrg unset, one organization seen: it is read, from the same calls as
   standIns.linear.route = async () => A.getTeamAnswer();
   const r = await rt.run({projects: [PROJECT]});
   assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
-  assert.strictEqual(r.structuredContent.summary, 'No Sentry issue in the window.');
+  assert.strictEqual(r.structuredContent.summary, 'Sentry returned no unresolved issue in the window for the projects asked. If you expected some, check the project names, and that your Sentry key\'s user is a member of those projects.');
   assert.deepStrictEqual(standIns.sentry.calls.map((c) => [c.tool, c.args]), [
     ['find_organizations', {}],
     ['search_issues', {organizationSlug: ORG, regionUrl: 'https://us.sentry.io', query: `is:unresolved project:${PROJECT} lastSeen:-7d`, limit: 10, sort: 'freq', period: '7d'}]]);
@@ -729,8 +743,8 @@ test('no GitHub key, with a repository set: no commit is checked, the run says s
   // no GitHub call reaches its server; Sentry and Linear as for any new issue
   assert.deepStrictEqual(standIns.github.calls, []);
   ordered('sentry', [['find_organizations', ORG], ['search_issues', `is:unresolved project:${PROJECT} lastSeen:-7d`], ['get_issue_details', NEW]]);
-  ordered('linear', [['get_team', 'ENG'], ['list_issues', linkOf(NEW)], ['list_issues', `${NEW} TypeError`],
-    ['get_team', 'ENG'], ['list_issues', linkOf(NEW)], ['list_issues', 'createdAt'], ['save_issue', null]]);
+  ordered('linear', [['get_team', 'ENG'], ['list_issues', quoted(NEW)], ['list_issues', `${NEW} TypeError`],
+    ['get_team', 'ENG'], ['list_issues', quoted(NEW)], ['list_issues', 'createdAt'], ['save_issue', null]]);
   noErrors();
 }));
 
