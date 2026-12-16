@@ -55,6 +55,7 @@ const dataOf = (home) => path.join(home, 'module_data', '@countinghouse', 'ch-ac
 const AFTER = 'The run went on with the next one.';
 
 // One MCP stand-in: stateless, one transport per request. `route(tool, args)` answers each tool call (an MCP result).
+// With `keyRefused` set, every request is turned away with 401, as Linear's server does with a key it doesn't accept.
 function standIn(name) {
   const s = {name, calls: [], errors: [], route: (tool) => { throw new Error(`no ${tool} call is expected`); }};
   s.server = http.createServer((req, res) => {
@@ -63,6 +64,10 @@ function standIn(name) {
     req.on('end', async () => {
       let message;
       try { message = body !== '' ? JSON.parse(body) : undefined; } catch { res.writeHead(400); return res.end(); }
+      if (s.keyRefused === true) {
+        res.writeHead(401, {'Content-Type': 'application/json', 'WWW-Authenticate': 'Bearer error="invalid_token"'});
+        return res.end(JSON.stringify({error: 'invalid_token'}));
+      }
       try {
         const mcp = new Server({name: `${name}-stand-in`, version: '0'}, {capabilities: {tools: {}}});
         mcp.setRequestHandler(ListToolsRequestSchema, async () => ({tools: REMOTES[name].tools.map((t) => ({name: t, inputSchema: {type: 'object'}}))}));
@@ -599,6 +604,21 @@ test('a read-only Linear key: the save is refused with 403, the answer gives dra
   // a refused save leaves no intent open and no record
   const st = storeOf(home);
   assert.deepStrictEqual([st.intents, st.made], [[], []]);
+}));
+
+test('a key Linear doesn\'t accept: the run ends before any write, and the answer names the key as a possible cause', {timeout: 300000}, () => own({}, async (rt, standIns) => {
+  standIns.sentry.route = async (tool, args) => {
+    if (tool === 'find_organizations') return SENTRY.orgs();
+    if (tool === 'search_issues') return SENTRY.search([SENTRY.item('ACME-API-8', {title: 'TypeError: boom 8'})]);
+    return SENTRY.details(args.issueId);
+  };
+  standIns.linear.keyRefused = true;
+  const r = await rt.run({projects: [PROJECT]});
+  assert.strictEqual(r.isError, true, JSON.stringify(r).slice(0, 800));
+  assert.deepStrictEqual(r.content.map((c) => c.text), ['LINEAR_UNREACHED: Nothing was written. Linear couldn\'t be reached, or it didn\'t accept your key, so the team in your settings wasn\'t looked up. '
+    + 'Check that your Linear key isn\'t mistyped or revoked. If it\'s right, try again later.']);
+  assert.deepStrictEqual([r._meta['countinghouse/code'], r._meta['countinghouse/kind']], ['LINEAR_UNREACHED', 'module']);
+  assert.deepStrictEqual([standIns.linear.calls, standIns.github.calls], [[], []]);
 }));
 
 test('no Linear key: the run ends with an error, and Linear is not called', {timeout: 300000}, () => own({
