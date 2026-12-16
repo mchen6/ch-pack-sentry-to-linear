@@ -47,7 +47,7 @@ test('each key is read from its file and sent to its remote as the part declares
     standIns.linear.route = async () => A.getTeamAnswer();
     const r = await rt.run({projects: ['acme-api']});
     assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
-    assert.strictEqual(r.structuredContent.summary, 'No Sentry issue in the window.');
+    assert.strictEqual(r.structuredContent.summary, 'Sentry returned no unresolved issue in the window for the projects asked. If you expected some, check the project names, and that your Sentry key\'s user is a member of those projects.');
     assert.ok(standIns.sentry.calls.length > 0 && standIns.linear.calls.length > 0);
     for (const c of standIns.sentry.calls) assert.strictEqual(c.authorization, `Sentry-Bearer ${tokenOf('sentry')}`);
     for (const c of standIns.linear.calls) assert.strictEqual(c.authorization, `Bearer ${tokenOf('linear')}`);

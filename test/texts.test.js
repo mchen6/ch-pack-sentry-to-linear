@@ -83,7 +83,7 @@ test('an unknown class has no words: null, never another class\'s line', () => {
 test('the summary with writes: each clause by its outcomes in order, parts of 0 left out, one outcome as its single word', () => {
   // [category, outcome] per issue; categories: open (a Linear issue), none, closed, possible
   const S = (rows, notChecked = 0) => texts.summaryText(rows.map(([category, outcome]) => ({category, outcome})), notChecked);
-  assert.strictEqual(S([]), 'No Sentry issue in the window.');
+  assert.strictEqual(S([]), 'Sentry returned no unresolved issue in the window for the projects asked. If you expected some, check the project names, and that your Sentry key\'s user is a member of those projects.');
   assert.strictEqual(S([['none', 'drafted']]), '1 Sentry issue in the window, most frequent first: 1 with none (an issue drafted).');
   assert.strictEqual(S([['open', 'drafted'], ['open', 'drafted']]), '2 Sentry issues in the window, most frequent first: 2 with a Linear issue (a comment drafted).');
   assert.strictEqual(S([['none', 'written'], ['none', 'written'], ['open', 'written'], ['closed', 'written']]),
@@ -95,6 +95,25 @@ test('the summary with writes: each clause by its outcomes in order, parts of 0 
   assert.strictEqual(S([['possible', 'drafted'], ['none', 'written']], 2),
     '4 Sentry issues in the window, most frequent first: 1 with none (created); 1 with a possible match to check (an issue drafted); 2 not checked (each listed with its reason).');
   assert.strictEqual(S([], 1), '1 Sentry issue in the window, most frequent first: 1 not checked (each listed with its reason).');
+});
+
+// a run reads at most 10 issues, so with 10 there may be more in the window: the sentence says which 10 these are
+test('the summary at the run\'s limit of 10, the issues not checked counted: the 10 most frequent, never a count of the window', () => {
+  const S = (n, notChecked) => texts.summaryText(Array.from({length: n}, () => ({category: 'none', outcome: 'written'})), notChecked);
+  assert.strictEqual(S(1, 0), '1 Sentry issue in the window, most frequent first: 1 with none (created).');
+  assert.strictEqual(S(9, 0), '9 Sentry issues in the window, most frequent first: 9 with none (created).');
+  assert.strictEqual(S(10, 0), 'The 10 most frequent Sentry issues in the window: 10 with none (created).');
+  assert.strictEqual(S(9, 1), 'The 10 most frequent Sentry issues in the window: 9 with none (created); 1 not checked (each listed with its reason).');
+  assert.strictEqual(S(7, 2), '9 Sentry issues in the window, most frequent first: 7 with none (created); 2 not checked (each listed with its reason).');
+  assert.strictEqual(S(7, 3), 'The 10 most frequent Sentry issues in the window: 7 with none (created); 3 not checked (each listed with its reason).');
+  assert.strictEqual(S(0, 10), 'The 10 most frequent Sentry issues in the window: 10 not checked (each listed with its reason).');
+});
+
+test('a run that reached its time limit before it searched Sentry says so, never that the window holds no issue', () => {
+  assert.strictEqual(texts.summaryText([], 0, [], {deadlineHit: true}), 'Sentry wasn\'t searched: the run reached its time limit first. Try again later.');
+  assert.strictEqual(texts.summaryText([], 0, [], {deadlineHit: false}), 'Sentry returned no unresolved issue in the window for the projects asked. If you expected some, check the project names, and that your Sentry key\'s user is a member of those projects.');
+  // (the limit reached after the search: the issues not read are counted, as ever)
+  assert.strictEqual(texts.summaryText([], 1, [], {deadlineHit: true}), '1 Sentry issue in the window, most frequent first: 1 not checked (each listed with its reason).');
 });
 
 // The run-wide GitHub lines are issue-report's own words: its summary of entries in each state ends with them.

@@ -328,7 +328,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       const out = r.structuredContent;
       for (const k of ['issues', 'written', 'writtenEarlier', 'failed', 'mayHaveBeenMade', 'drafted']) assert.deepStrictEqual(out[k], [], k);
       assert.deepStrictEqual(out.coverage, {issuesListed: 0, calls: 2, deadlineHit: false, notChecked: []});
-      assert.strictEqual(out.summary, 'No Sentry issue in the window.');
+      assert.strictEqual(out.summary, 'Sentry returned no unresolved issue in the window for the projects asked. If you expected some, check the project names, and that your Sentry key\'s user is a member of those projects.');
       assert.deepStrictEqual(tools('sentry'), ['find_organizations', 'search_issues']);
       assert.deepStrictEqual(standIns.sentry.calls[1].args, {organizationSlug: ORG, regionUrl: 'https://us.sentry.io',
         query: `is:unresolved project:${PROJECT} lastSeen:-7d`, limit: 10, sort: 'freq', period: '7d'});
@@ -682,7 +682,7 @@ test('sentryOrg unset, one organization seen: it is read, from the same calls as
   standIns.linear.route = async () => A.getTeamAnswer();
   const r = await rt.run({projects: [PROJECT]});
   assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
-  assert.strictEqual(r.structuredContent.summary, 'No Sentry issue in the window.');
+  assert.strictEqual(r.structuredContent.summary, 'Sentry returned no unresolved issue in the window for the projects asked. If you expected some, check the project names, and that your Sentry key\'s user is a member of those projects.');
   assert.deepStrictEqual(standIns.sentry.calls.map((c) => [c.tool, c.args]), [
     ['find_organizations', {}],
     ['search_issues', {organizationSlug: ORG, regionUrl: 'https://us.sentry.io', query: `is:unresolved project:${PROJECT} lastSeen:-7d`, limit: 10, sort: 'freq', period: '7d'}]]);

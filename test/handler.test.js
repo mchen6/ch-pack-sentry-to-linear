@@ -54,6 +54,23 @@ test('the handler runs the real chain: round 0 is redact alone on the text Sentr
   assert.ok(r.output != null && typeof r.output.summary === 'string' && r.output.coverage.issuesListed === 1, 'the answer is assemble\'s report');
 });
 
+test('Sentry\'s first answer later than the run\'s time limit: the summary says Sentry wasn\'t searched, and nothing is written', async () => {
+  let late = false;
+  sentryClock.now = () => (late ? T0 + 37001 : T0);
+  clock.now = sentryClock.now;
+  try {
+    const s = makeStandIn({sentry: (tool, args) => { late = true; return sentry(tool, args); }, linear, clock: () => clock.now(),
+      partsDir: path.join(__dirname, 'fixtures', 'parts'), settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}}});
+    const {output} = await handler({projects: ['acme-api']}, s.ctx);
+    assert.strictEqual(output.summary, 'Sentry wasn\'t searched: the run reached its time limit first. Try again later.');
+    assert.deepStrictEqual(output.coverage, {issuesListed: 0, calls: 1, deadlineHit: true, notChecked: []});
+    assert.ok(!s.calls.some((c) => /search_issues|save_issue|save_comment/.test(JSON.stringify(c))), 'no search and no write');
+  } finally {
+    sentryClock.now = () => T0;
+    clock.now = () => T0;
+  }
+});
+
 test('input outside its keys or shapes is refused as the caller\'s error, before any call', async () => {
   for (const bad of [{projects: ['acme-api'], chain: () => null}, {projects: ['acme-api'], window: 0}, {projects: ['acme-api'], window: 31},
     {projects: ['acme-api'], window: 1.5}, {projects: []}, {projects: 'acme-api'}, {}, null, [], 'x',
