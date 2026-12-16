@@ -10,9 +10,11 @@ Reads the unresolved Sentry issues seen in the last 1, 7, 14 or 30 days (7 if no
 
 ## Setup
 
+Needs countinghouse 9.0.0 or later. On an earlier countinghouse the access modules it calls don't load, so this pack serves no tool and does nothing.
+
 This pack calls ch-access-sentry and ch-access-linear: their READMEs say which key each needs and how narrow it can be. Name the team in linearTeam, and the organization in sentryOrg unless your Sentry key can see only one.
 
-To name those commits and read CI on a release's commit, this pack also calls ch-access-github, which is optional: its README says which token it needs. Give each Sentry project's repository in the githubRepos setting, for example `acme-api=acme-example/api; web=acme-example/web:src`. Without a GitHub token, or when no GitHub key is allowed for its calls (none is set up for them, or the one set up is for something else), this pack still runs and no commit or CI is checked. The summary usually says which when the run had something to look up on GitHub.
+To name those commits and read CI on a release's commit, this pack also calls ch-access-github, which is optional: its README says which token it needs. Give each Sentry project's repository in the githubRepos setting, for example `acme-api=acme-example/api; web=acme-example/web:src`. A file whose path in the stack trace starts with a slash, such as `/app/src/x.js`, can't be looked up on GitHub, so no commit is named for it; Node.js and Go services often send such paths. A folder given after the `:` is put in front of the path, so it doesn't help there. The CI check doesn't depend on these paths. Without a GitHub token, or when no GitHub key is allowed for its calls (none is set up for them, or the one set up is for something else), this pack still runs and no commit or CI is checked. The summary usually says which when the run had something to look up on GitHub.
 
 A GitHub repository named like an IP address (such as `acme-example/10.0.0.1`) can't be named in a Linear issue, so a new issue that would name it is refused until another repository is given for its Sentry project.
 
