@@ -12,7 +12,7 @@ const PART = path.join(__dirname, '..', 'node_modules', '@countinghouse', 'ch-ac
 const PINS = fs.readFileSync(path.join(__dirname, 'sentry-part.sha256'), 'utf8').trim().split('\n').map((l) => l.split(/\s+/));
 
 test('the ch-access-sentry part loaded is the pinned one: its recentIssues handler and the files it loads, and its api.json and schema.json', () => {
-  assert.deepStrictEqual(PINS.map((p) => p[1]).sort(), ['api.json', 'handlers/sentryService/recentIssues.js', 'lib/clock.js', 'lib/issues.js', 'lib/remote.js', 'schema.json']);
+  assert.deepStrictEqual(PINS.map((p) => p[1]).sort(), ['api.json', 'handlers/sentryService/recentIssues.js', 'lib/clock.js', 'lib/issues.js', 'lib/org.js', 'lib/remote.js', 'schema.json']);
   for (const [sha, file] of PINS) {
     const at = path.join(PART, file);
     assert.ok(fs.existsSync(at), `${file} is missing from the ch-access-sentry part`);

@@ -5,7 +5,6 @@
 // the largest answer the tests can build stays inside the output schema.
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('node:fs');
 const path = require('node:path');
 const {makeStandIn} = require('../testing/stand-in');
 const fakes = require('./fixtures/write-fakes');
@@ -26,10 +25,11 @@ test.beforeEach(() => fakes.reset());
 
 test('api.json points the action at its schemas in schema.json', () => {
   const action = api.device.serviceList['urn:ch-packs:serviceID:reportService'].actionList;
-  assert.strictEqual(action.length, 1);
-  assert.strictEqual(action[0].name, 'sentry_to_linear');
-  assert.deepStrictEqual([action[0].input.schema, action[0].output.schema, action[0].fault.schema],
-    ['/reportService/sentry_to_linear/input', '/reportService/sentry_to_linear/output', '/fault/reportService/sentry_to_linear/fault']);
+  assert.deepStrictEqual(action.map((a) => a.name), ['sentry_to_linear', 'sentry_to_linear_lookup']);
+  for (const a of action) {
+    assert.deepStrictEqual([a.input.schema, a.output.schema, a.fault.schema],
+      [`/reportService/${a.name}/input`, `/reportService/${a.name}/output`, `/fault/reportService/${a.name}/fault`]);
+  }
 });
 
 test('the input schema takes what the handler takes and refuses what it refuses', () => {
@@ -48,7 +48,7 @@ test('the window a caller may give is said where it is read: the tool\'s descrip
   const SEEN = 'Reads the unresolved Sentry issues seen in the last 1, 7, 14 or 30 days (7 if not given) in 1 to 3 projects ';
   const {description} = api.device.serviceList['urn:ch-packs:serviceID:reportService'].actionList[0];
   assert.ok(description.startsWith(SEEN), description.slice(0, 160));
-  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8').split('\n').some((l) => l.startsWith(SEEN)));
+  assert.ok(require('./fixtures/text-lines').linesOf(path.join(__dirname, '..', 'README.md')).some((l) => l.startsWith(SEEN)));
   assert.deepStrictEqual(schema.reportService.sentry_to_linear.input.properties.window,
     {title: 'how many days back to read: 1, 7, 14 or 30; 7 if not given', type: 'integer', minimum: 1, maximum: 30, default: 7});
 });

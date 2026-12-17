@@ -229,6 +229,7 @@ async function ready(rt) {
   const listed = await request('tools/list', {_meta: meta});
   assert.ok(listed.result != null, `${JSON.stringify(listed).slice(0, 800)} ${rt.err.slice(-2000)}`);
   rt.tools = listed.result.tools.map((t) => t.name);
+  rt.listed = listed.result.tools;
   rt.call = async (name, args) => {
     const r = await request('tools/call', {name, arguments: args, _meta: meta});
     assert.ok(r.result != null, `${JSON.stringify(r).slice(0, 800)} ${rt.err.slice(-2000)}`);
@@ -861,4 +862,48 @@ test('CI on a release\'s commit with no run listed: GitHub\'s 422 is notInRepo, 
   assert.deepStrictEqual(standIns.github.calls.map((c) => [c.tool, c.args.method || c.args.sha]).sort(),
     [['actions_list', 'list_workflow_runs'], ['list_commits', SHA[GONE]], ['list_commits', SHA[HIDDEN]]].sort());
   noErrors();
+}));
+
+test('the look in a real runtime: listed as read-only, it reads Linear and never writes, and leaves the store as it was', {timeout: 300000}, () => own({}, async (rt, standIns, home) => {
+  const {tools, noErrors} = callsOf(standIns);
+  const [NEW, MATCHED, STARTED] = ['ACME-API-5', 'ACME-API-6', 'ACME-API-7'];
+  // a store kept a day, holding one create started by an earlier call and not known to have finished
+  setStore(home, {...aged(), intents: [{key: `${ORG}/${STARTED}`, kind: 'create', team: A.TEAM_ID, issueId: null, startedAt: Date.now() - 60000}]});
+  const before = fs.readFileSync(storeFile(home));
+  const listed = rt.listed.find((x) => x.name === 'sentry_to_linear_lookup');
+  assert.ok(listed != null, `listed: ${rt.tools}`);
+  assert.deepStrictEqual(listed.annotations, {readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true});
+  standIns.sentry.route = async (tool, args) => {
+    if (tool === 'find_organizations') return SENTRY.orgs();
+    if (tool === 'search_issues') return SENTRY.search([SENTRY.item(NEW, {title: 'TypeError: boom 5'}), SENTRY.item(MATCHED, {title: 'RangeError: page 6'}),
+      SENTRY.item(STARTED, {title: 'SyntaxError: token 7'})]);
+    return SENTRY.details(args.issueId);
+  };
+  const holder = A.listItem({id: 'ENG-2', uuid: A.uuidOf(2), title: 'RangeError: page 6', url: 'https://linear.app/acme-example/issue/ENG-2/rangeerror-page-6',
+    description: `Sentry issue: [${linkOf(MATCHED)}](<${linkOf(MATCHED)}>)`, createdAt: iso(Date.now() - 48 * HOUR)});
+  // Linear's reads only: any other tool fails the test through the stand-in's errors
+  const READS = ['get_team', 'list_issues', 'get_issue', 'list_comments'];
+  standIns.linear.route = async (tool, args) => {
+    if (tool === 'get_team') return A.getTeamAnswer();
+    if (tool === 'list_issues') return A.listIssuesAnswer(args.query === quoted(MATCHED) ? [holder] : []);
+    throw new Error(`no ${tool} call is expected`);
+  };
+  for (const n of [1, 2]) {
+    const r = await rt.call('sentry_to_linear_lookup', {projects: [PROJECT]});
+    assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
+    const out = r.structuredContent;
+    const of = (id) => out.issues.find((x) => x.shortId === id);
+    assert.deepStrictEqual([of(NEW).filed, of(MATCHED).filed.answer, of(MATCHED).filed.linear.id, of(STARTED).filed], [{answer: 'no'}, 'yes', 'ENG-2', {answer: 'no'}], `look ${n}`);
+    assert.deepStrictEqual(out.issues.map((x) => [x.shortId, x.writeNotFinished]).sort(), [[NEW, false], [MATCHED, false], [STARTED, true]], `look ${n}`);
+    assert.strictEqual(out.writesUnread, false, `look ${n}`);
+    for (const s of [`${MATCHED}: filed as ENG-2.`, `${NEW}: not filed.`, `${STARTED}: not filed. Nobody found: no GitHub repository is set for this project. A write from this machine for it isn't known to have finished.`]) {
+      assert.ok(out.summary.includes(s), `look ${n}: ${out.summary}`);
+    }
+    assert.ok(tools('linear').every((x) => READS.includes(x)), `look ${n}: ${tools('linear')}`);
+  }
+  assert.deepStrictEqual(tools('github'), []);
+  noErrors();
+  // the store: the same bytes, and no lock left
+  assert.ok(fs.readFileSync(storeFile(home)).equals(before), 'the store is as it was');
+  assert.ok(!fs.existsSync(path.join(dataOf(home), 'store.lock')), 'no lock is left');
 }));

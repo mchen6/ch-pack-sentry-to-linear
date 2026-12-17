@@ -12,7 +12,7 @@ const clock = require('../../lib/clock');
 const INPUT = ['projects', 'window', 'githubRepo'];
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,49}$/;
 const MAX_PROJECTS = 3;
-const DAYS = [1, 7, 14, 30]; // the periods Sentry counts an issue's events over
+const DAYS = [1, 7, 14, 30]; // the 4 of Sentry's count periods (24h, 7d, 14d, 30d; ch-access-sentry lib/remote.js) that are whole days up to 30: the window is then exactly the period counted
 const DEFAULT_DAYS = 7;
 const BUDGET_MS = 37000; // the run's cutoff, from its start
 
