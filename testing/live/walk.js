@@ -1,16 +1,16 @@
 'use strict';
 // The walk's rows: the tool run twice in a fresh home, as a new user runs it. Each check(ctx) answers a list of
 // failures, empty when it passes; ctx is the block runner's (drive.js), K2's ctx.first being K1's answer.
-//   K1  the first run: a new issue for each error raised, a secret masked, no comment decided (the block starts only when the
-//       project's window holds no issue)
-//   K2  the same run again at once: no write; the first run's creates listed as earlier writes with the stored, cut
-//       url; failed holding the storeYoung line or the dup line, and no other
+//   K0  the look, after the raise: it lists exactly the errors raised, each not filed, and nothing is written
+//   K1  the filing run naming the raised errors in file (drive.js fileOf): a new issue for each and for nothing else, a secret
+//       masked, no comment decided (the block starts only when the project's window holds no issue)
+//   K2  the same run again at once, with no file: no write and no create attempted; the filing run's creates listed as
+//       earlier writes with the stored, cut url; each of them drafted, or in the storeYoung line, the only failed line
 const path = require('node:path');
 const {failedText} = require('../../lib/texts');
 
 const LINK = require(path.join(path.dirname(require.resolve('@countinghouse/ch-access-linear/package.json', {paths: [path.join(__dirname, '..', '..')]})), 'lib', 'linear-link.js'));
 const YOUNG = {kind: 'comment', why: 'cap', cap: 'storeYoung', text: failedText({why: 'cap', cap: 'storeYoung'})};
-const DUP = {kind: 'create', why: 'dup', text: failedText({why: 'dup', kind: 'create'})};
 const REDACT_TAG = /<(?:apiKey|awsKey|basicAuth|card|email|githubToken|ipv4|jwt|phone|privateKey|secret|token)>/;
 const is = (f, line) => Object.keys(line).every((k) => f[k] === line[k]);
 const nameOf = (f) => [f.kind, f.why, f.cap].filter((x) => x != null).join(' ');
@@ -53,16 +53,37 @@ function countLine(ctx) {
 }
 
 const WALK = {
+  K0: {
+    what: 'the look after the raise',
+    check(ctx) {
+      const out = [];
+      const raised = Array.isArray(ctx.raisedIds) ? ctx.raisedIds : [];
+      if (raised.length !== ctx.raised) out.push(`Sentry lists ${raised.length} of the ${ctx.raised} errors raised`);
+      const issues = Array.isArray(ctx.answer.issues) ? ctx.answer.issues : [];
+      if (issues.length !== ctx.raised) out.push(`the look lists ${issues.length} issue${issues.length === 1 ? '' : 's'} for the ${ctx.raised} errors raised`);
+      for (const id of raised) {
+        const i = issues.find((x) => x.shortId === id);
+        if (i == null) out.push(`${id}, raised, is not in the look`);
+        else if (i.filed == null || i.filed.answer !== 'no') out.push(`${id} is not said not filed`);
+      }
+      const untold = (Array.isArray(ctx.answer.couldntTell) ? ctx.answer.couldntTell.length : 0)
+        + (ctx.answer.coverage != null && Array.isArray(ctx.answer.coverage.notChecked) ? ctx.answer.coverage.notChecked.length : 0);
+      if (untold > 0) out.push(`the look couldn't tell ${untold}`);
+      if (ctx.after.marked.length !== 0) out.push(`Linear holds ${ctx.after.marked.length} issue${ctx.after.marked.length === 1 ? '' : 's'} with the run's marker after the look`);
+      return out;
+    },
+  },
   K1: {
-    what: 'the first run in a fresh home',
+    what: 'the filing run naming the errors raised',
     check(ctx) {
       const out = [];
       const made = ctx.answer.written.filter((w) => w.kind === 'create');
-      if (made.length === 0) out.push('the first run created no issue');
-      if (ctx.answer.written.some((w) => w.kind === 'comment')) out.push('the first run wrote a comment');
+      if (made.length === 0) out.push('the filing run created no issue');
+      if (Array.isArray(ctx.file)) for (const m of made) if (!ctx.file.includes(m.shortId)) out.push(`the run created ${m.shortId}, which it wasn't given in file`);
+      if (ctx.answer.written.some((w) => w.kind === 'comment')) out.push('the filing run wrote a comment');
       const decided = ctx.answer.issues.some((i) => i.linear != null && i.linear.match != null && i.linear.match.open === true)
         || ['failed', 'mayHaveBeenMade'].some((k) => ctx.answer[k].some((x) => x.kind === 'comment'));
-      if (decided) out.push('the first run decided a comment');
+      if (decided) out.push('the filing run decided a comment');
       if (ctx.after.marked.length !== ctx.raised) out.push(countLine(ctx));
       if (ctx.after.marked.length !== made.length) out.push(`Linear holds ${ctx.after.marked.length} issues with the run's marker; the answer created ${made.length}`);
       const answerText = JSON.stringify(ctx.answer);
@@ -75,10 +96,11 @@ const WALK = {
     },
   },
   K2: {
-    what: 'the same run again at once',
+    what: 'the same run again at once, with no file',
     check(ctx) {
       const out = [];
-      if (ctx.answer.written.length !== 0) out.push(`the second run wrote ${ctx.answer.written.length}`);
+      if (ctx.answer.written.length !== 0) out.push(`the run again wrote ${ctx.answer.written.length}`);
+      if (['failed', 'mayHaveBeenMade'].some((k) => ctx.answer[k].some((x) => x.kind === 'create'))) out.push('the run again attempted a create');
       for (const w of ctx.first.written.filter((x) => x.kind === 'create')) {
         const cut = LINK.cutUrl(w.url, w.identifier);
         const e = ctx.answer.writtenEarlier.find((x) => x.kind === 'create' && x.identifier === w.identifier);
@@ -88,8 +110,13 @@ const WALK = {
       // (the walk opens one of the earlier writes' links)
       if (!ctx.answer.writtenEarlier.some((e) => typeof e.url === 'string' && e.url !== '')) out.push('no earlier write has a link to open');
       const failed = ctx.answer.failed;
-      if (!failed.some((f) => is(f, YOUNG) || is(f, DUP))) out.push('failed holds neither the storeYoung line nor the dup line');
-      for (const f of failed) if (!is(f, YOUNG) && !is(f, DUP)) out.push(`the second run has another failed line: ${nameOf(f)}`);
+      // (each issue run 1 created: drafted, as not named before Linear indexed it, or as a comment past the first, or the
+      // first comment's storeYoung line)
+      for (const w of ctx.first.written.filter((x) => x.kind === 'create')) {
+        const told = ctx.answer.drafted.some((d) => d.shortId === w.shortId) || failed.some((f) => f.shortId === w.shortId && is(f, YOUNG));
+        if (!told) out.push(`${w.shortId} is neither drafted nor in the storeYoung line`);
+      }
+      for (const f of failed) if (!is(f, YOUNG) && f.kind !== 'create') out.push(`the run again has another failed line: ${nameOf(f)}`);
       return out;
     },
   },

@@ -130,3 +130,14 @@ test('the local send log\'s lines not yet in the committed log are counted; no l
   assert.strictEqual(L.unlogged(local, committed), 1);
   assert.throws(() => L.unlogged(local, path.join(dir, 'none.md')), /the committed send log can't be read/);
 });
+
+test('the walk\'s raised ids: Sentry\'s search for the run\'s marker over the project\'s day, last seen in the raise\'s second or later', async () => {
+  const marker = 'ch-e2e-walk-1231';
+  const {call, calls} = fake(() => ({isError: false, json: [], structured: {issues: [
+    {shortId: 'WEB-1', title: `Error: boom [${marker}]`, lastSeen: '2026-12-26T18:00:00Z'},
+    {shortId: 'WEB-2', title: 'Error: a long one, cut...', lastSeen: '2026-12-26T18:00:03Z'},
+    {shortId: 'WEB-0', title: `Error: boom [${marker}]`, lastSeen: '2026-12-26T17:59:59Z'}]}}));
+  assert.deepStrictEqual(await L.markedIdsSince(call, {org: 'acme-example', project: 'web', since: '2026-12-26T18:00:00.812Z', marker}), ['WEB-1', 'WEB-2']);
+  // (the marker is in the query: an issue whose events don't hold it, a cut title or not, is never among them)
+  assert.strictEqual(calls[0].args.query, `is:unresolved project:web lastSeen:-1d ${marker}`);
+});

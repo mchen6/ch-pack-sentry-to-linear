@@ -22,19 +22,18 @@ function fake({status = () => 0} = {}) {
   return {cl, runs};
 }
 
-test('install: npx at the release candidate with pack 1, then the home\'s own install adds pack 2, their output kept from the screen', async () => {
+test('install: npx at the release candidate with the Sentry to Linear pack, as ch-local\'s README says by hand, its output kept from the screen', async () => {
   const {cl, runs} = fake();
   assert.deepStrictEqual(await cl.install('1.1.0'), {ok: true});
   assert.deepStrictEqual(runs.map((r) => [r.cmd, ...r.args]), [
-    ['npx', '--yes', '@countinghouse/ch-local@1.1.0', 'install', '--pack', 'ci-failure-triage'],
-    ['/usr/bin/node', path.join(HOME, 'bin', 'ch-local.js'), 'install', '--pack', 'sentry-to-linear']]);
+    ['npx', '--yes', '@countinghouse/ch-local@1.1.0', 'install', '--pack', 'sentry-to-linear']]);
   assert.ok(runs.every((r) => r.o.stdio[1] === 'pipe' && r.o.stdio[2] === 'pipe'));
   assert.ok(runs.every((r) => r.o.env.COUNTINGHOUSE_HOME === undefined));
 });
 
 test('a failed install step says which and its exit, nothing of its output', async () => {
-  const {cl} = fake({status: (n) => (n === 2 ? 3 : 0)});
-  assert.deepStrictEqual(await cl.install('1.1.0'), {ok: false, why: 'adding sentry-to-linear exited 3'});
+  const {cl} = fake({status: () => 3});
+  assert.deepStrictEqual(await cl.install('1.1.0'), {ok: false, why: 'installing ch-local 1.1.0 with sentry-to-linear exited 3'});
 });
 
 test('a key is piped from its file to credentials add, to the origin of the remote the installed module declares its key for, and is in nothing the step says', async () => {
@@ -92,7 +91,7 @@ test('the home: the user\'s default, or COUNTINGHOUSE_HOME for every step when -
   await cl.install('1.1.0');
   const set = chLocal({home: '/home/m/walk-home', env: {}, platform: 'linux', spawn: (cmd, args, o) => { runs.push(o); return printingChild([], 0); }, node: 'node', out: {stdout: {write() {}}, stderr: {write() {}}}});
   await set.setSetting('ch-access-linear', 'linearTeam', 'EXA', (t) => t);
-  assert.ok(runs.length === 3 && runs.every((o) => o.env.COUNTINGHOUSE_HOME === '/home/m/walk-home'));
+  assert.ok(runs.length === 2 && runs.every((o) => o.env.COUNTINGHOUSE_HOME === '/home/m/walk-home'));
   assert.strictEqual(cl.home, '/home/m/walk-home');
 });
 

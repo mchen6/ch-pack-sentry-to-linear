@@ -33,7 +33,7 @@ function world(over = {}) {
     run: async (row) => {
       events.push(`run ${row.row}`);
       const a = w.answers.shift();
-      for (const x of a.written.filter((y) => y.kind === 'create')) { w.window += 1; w.workspace += 1; w.marked = [...w.marked, {id: x.identifier, teamId: TEAM, title: `Sentry ${x.shortId}: e mk-${row.runId}`, description: 'x', statusType: 'backlog'}]; }
+      for (const x of (a.written || []).filter((y) => y.kind === 'create')) { w.window += 1; w.workspace += 1; w.marked = [...w.marked, {id: x.identifier, teamId: TEAM, title: `Sentry ${x.shortId}: e mk-${row.runId}`, description: 'x', statusType: 'backlog'}]; }
       return a;
     },
     log: (line) => events.push(`log ${line.target} ${line.count} ${line.whatFor} ${line.total}`),
@@ -192,26 +192,10 @@ test('E7 is sized when it starts: 21 - k errors raised and 20 - k creates, k bei
   assert.match((await runBlock({id: 'b', expectedInWindow: 20, rows: [E7]}, full.deps)).refused, /E7: the window already holds 20/);
 });
 
-test('a walk block runs in a fresh home only: K1, then K2 the same run again at once, each checked by the walk\'s rules', async () => {
-  const K1 = {row: 'K1', runId: 'walk-1231', project: 'b', raise: {set: 'walk'}, newIssues: 1, creates: 1, comments: 0};
-  const K2 = {row: 'K2', again: true, runId: 'walk-1231', project: 'b', newIssues: 0, creates: 0, comments: 0};
-  const secret = ['fake', 'walk', 'secret', '2'].join('-');
-  const first = empty({written: [created('WEB-1', 'EXA-9')]});
-  const second = empty({writtenEarlier: [{kind: 'create', shortId: 'WEB-1', identifier: 'EXA-9', linearId: 'u', url: 'https://linear.app/acme-example/issue/EXA-9', at: 1, text: 't'}],
-    failed: [{kind: 'create', why: 'dup', shortId: 'WEB-1', text: require('../../../lib/texts').failedText({why: 'dup', kind: 'create'})}]});
+test('a walk block runs in a fresh home only', async () => {
   const warm = world();
-  assert.match((await runBlock({id: 'w', walk: true, rows: [K1, K2]}, warm.deps)).refused, /the walk runs only in a fresh home/);
-  const {deps} = world({store: null, answers: [first, second]});
-  deps.secrets = (row) => { assert.strictEqual(row.row, 'K1'); return {secrets: [secret]}; };
-  let raised = 0;
-  deps.reads.openMatches = async () => ({issues: raised, open: 0, undecided: 0});
-  deps.reads.sentryText = async () => JSON.stringify({t: secret});
-  deps.reads.searchHits = async () => 0;
-  const run = deps.run;
-  deps.run = async (row) => { const a = await run(row); raised = 1; deps.reads.marked = async () => [{id: 'EXA-9', title: 'Sentry WEB-1: x', description: '> x <secret>'}]; return a; };
-  const out = await runBlock({id: 'w', walk: true, rows: [K1, K2]}, deps);
-  assert.strictEqual(out.refused, undefined);
-  assert.deepStrictEqual(out.rows.map((r) => [r.row, r.failures]), [['K1', []], ['K2', []]]);
+  const K0r = {row: 'K0', runId: 'walk-1231', project: 'b', raise: {set: 'walk'}, look: true, newIssues: 1, creates: 0, comments: 0};
+  assert.match((await runBlock({id: 'w', walk: true, rows: [K0r]}, warm.deps)).refused, /the walk runs only in a fresh home/);
 });
 
 test('a walk block is refused while the project\'s day holds any issue: one with an open Linear match or an undecided one named as such, else their number', async () => {
@@ -229,8 +213,8 @@ test('a walk block is refused while the project\'s day holds any issue: one with
   }
 });
 
-test('K1 is refused before its raise when its raised entries hold no secret line that redact masks', async () => {
-  const K1 = {row: 'K1', runId: 'walk-1231', project: 'b', raise: {set: 'e9', only: [5, 12], project: 'b'}, newIssues: 2, creates: 2, comments: 0};
+test('K0 is refused before its raise when its raised entries hold no secret line that redact masks', async () => {
+  const K1 = {row: 'K0', runId: 'walk-1231', project: 'b', raise: {set: 'e9', only: [5, 12], project: 'b'}, look: true, newIssues: 2, creates: 0, comments: 0};
   const {deps, events} = world({store: null});
   deps.reads.openMatches = async () => ({issues: 0, open: 0, undecided: 0});
   deps.secrets = () => ({refused: 'entry 12 of the walk\'s set holds no secret line that redact masks'});
@@ -247,4 +231,96 @@ test('each row\'s answer and its run\'s issues as Linear shows them go to the de
   const out = await runBlock({id: 'b', rows: [E1]}, deps);
   assert.deepStrictEqual(out.rows.map((r) => r.row), ['E1']);
   assert.deepStrictEqual(seen, [['E1', 1, ['string']]]);
+});
+
+// The walk under (d'): K0 raises and looks, K1 files exactly the raised errors, K2 runs again with no file
+const raise = {set: 'e9', only: [5, 12], project: 'b'};
+const K0 = {row: 'K0', runId: 'walk-1231', project: 'b', raise, look: true, newIssues: 2, creates: 0, comments: 0};
+const K1 = {row: 'K1', again: true, runId: 'walk-1231', project: 'b', raise, fileFrom: 'K0', afterPass: true, newIssues: 2, creates: 2, comments: 0};
+const K2 = {row: 'K2', again: true, runId: 'walk-1231', project: 'b', newIssues: 0, creates: 0, comments: 0};
+const look = (ids) => ({summary: 's', issues: ids.map((shortId) => ({shortId, title: `x [mk-walk-1231]`, filed: {answer: 'no'}})), couldntTell: [], coverage: {issuesListed: ids.length, notChecked: []}});
+function walkWorld(lookIds, raisedIds = ['WEB-1', 'WEB-2']) {
+  const secret = ['fake', 'walk', 'secret', '3'].join('-');
+  const first = empty({written: [created('WEB-1', 'EXA-9'), created('WEB-2', 'EXA-10')]});
+  const earlier = (s, id) => ({kind: 'create', shortId: s, identifier: id, linearId: 'u', url: `https://linear.app/acme-example/issue/${id}`, at: 1, text: 't'});
+  const second = empty({writtenEarlier: [earlier('WEB-1', 'EXA-9'), earlier('WEB-2', 'EXA-10')], drafted: [{shortId: 'WEB-1', why: 'notNamed', text: 't'}, {shortId: 'WEB-2', why: 'notNamed', text: 't'}]});
+  const w = world({store: null, answers: [look(lookIds), first, second]});
+  const {deps} = w;
+  deps.secrets = () => ({secrets: [secret]});
+  deps.reads.openMatches = async () => ({issues: 0, open: 0, undecided: 0});
+  deps.reads.raisedIds = async () => raisedIds;
+  deps.reads.sentryText = async () => JSON.stringify({t: secret});
+  deps.reads.searchHits = async () => 0;
+  const filed = [];
+  const run = deps.run;
+  deps.run = async (row) => {
+    if (!row.look) filed.push(row.file);
+    const a = await run(row);
+    if (row.row === 'K1') deps.reads.marked = async () => [{id: 'EXA-9', title: 'Sentry WEB-1: x', description: '> x <secret>'}, {id: 'EXA-10', title: 'Sentry WEB-2: x', description: '> y <secret>'}];
+    return a;
+  };
+  return {...w, filed};
+}
+
+test('the walk: K0 raises and looks, K1 files exactly the two raised errors, K2 runs again with no file', async () => {
+  const {deps, filed, events} = walkWorld(['WEB-1', 'WEB-2']);
+  const out = await runBlock({id: 'w', walk: true, rows: [K0, K1, K2]}, deps);
+  assert.strictEqual(out.refused, undefined);
+  assert.strictEqual(out.stopped, undefined);
+  assert.deepStrictEqual(out.rows.map((r) => [r.row, r.failures]), [['K0', []], ['K1', []], ['K2', []]]);
+  assert.deepStrictEqual(filed, [['WEB-1', 'WEB-2'], undefined], 'K1 names the two raised, K2 none');
+  assert.deepStrictEqual(events.filter((e) => e.startsWith('raise')), ['raise K0'], 'only K0 raises');
+});
+
+test('a look listing a third not-filed issue: K0 fails and the walk ends with no filing call', async () => {
+  const {deps, filed} = walkWorld(['WEB-1', 'WEB-2', 'WEB-3']);
+  const out = await runBlock({id: 'w', walk: true, rows: [K0, K1, K2]}, deps);
+  assert.deepStrictEqual(out.rows.map((r) => r.row), ['K0']);
+  assert.strictEqual(out.rows[0].pass, false);
+  assert.match(out.stopped, /^K1: not run: K0 failed$/);
+  assert.deepStrictEqual(filed, []);
+});
+
+test('a K0 that fails for any reason (a raised error said filed): the walk ends with no filing call', async () => {
+  const {deps, filed, w} = walkWorld(['WEB-1', 'WEB-2']);
+  w.answers[0].issues[1].filed = {answer: 'yes', linear: {id: 'EXA-1', open: true}};
+  const out = await runBlock({id: 'w', walk: true, rows: [K0, K1, K2]}, deps);
+  assert.match(out.stopped, /^K1: not run: K0 failed$/);
+  assert.deepStrictEqual(filed, []);
+});
+
+test('K1\'s file is the look\'s not-filed ids that Sentry lists as raised, and only exactly the raised number of them', () => {
+  const {fileOf} = require('../drive');
+  const a = look(['WEB-1', 'WEB-2', 'WEB-3']);
+  assert.deepStrictEqual(fileOf(look(['WEB-2', 'WEB-1']), ['WEB-1', 'WEB-2'], 2), {file: ['WEB-2', 'WEB-1']});
+  // (a third not filed is never named; the two raised are)
+  assert.deepStrictEqual(fileOf(a, ['WEB-1', 'WEB-2'], 2), {file: ['WEB-1', 'WEB-2']});
+  assert.match(fileOf(a, ['WEB-1'], 2).why, /Sentry lists 1 of the 2 errors raised/);
+  assert.match(fileOf(look(['WEB-1']), ['WEB-1', 'WEB-2'], 2).why, /the look lists 1 of the 2 errors raised as not filed/);
+  const filedOne = look(['WEB-1', 'WEB-2']);
+  filedOne.issues[0].filed = {answer: 'possibly', linear: {id: 'EXA-1'}, by: 'words'};
+  assert.match(fileOf(filedOne, ['WEB-1', 'WEB-2'], 2).why, /the look lists 1 of the 2 errors raised as not filed/);
+  assert.match(fileOf(null, ['WEB-1', 'WEB-2'], 2).why, /no look/);
+});
+
+test('K0\'s raise that can lose the marker carries to K1: its run\'s issues are read with the ones it created', async () => {
+  const {deps} = walkWorld(['WEB-1', 'WEB-2']);
+  const raiseFn = deps.raise;
+  deps.raise = async (row) => ({...(await raiseFn(row)), lost: true});
+  const asked = [];
+  const marked = deps.reads.marked;
+  deps.reads.marked = async (marker, made) => { asked.push(made); return marked(marker, made); };
+  const run = deps.run;
+  deps.run = async (row) => { const a = await run(row); const m = deps.reads.marked; deps.reads.marked = async (marker, made) => { asked.push(made); return m(marker, made); }; return a; };
+  await runBlock({id: 'w', walk: true, rows: [K0, K1, K2]}, deps);
+  assert.ok(asked.some((m) => Array.isArray(m) && m.includes('EXA-9') && m.includes('EXA-10')), JSON.stringify(asked));
+});
+
+test('the walk is refused before its raise when K1\'s creates would pass the team\'s window: K0 gates them', async () => {
+  const {deps, events, filed, w} = walkWorld(['WEB-1', 'WEB-2']);
+  w.window = 19;
+  const out = await runBlock({id: 'w', walk: true, rows: [{...K0, gateCreates: 2}, K1, K2]}, deps);
+  assert.match(out.refused, /K0: the window would hold 21 creates/);
+  assert.ok(!events.some((e) => String(e).startsWith('raise')));
+  assert.deepStrictEqual(filed, []);
 });
