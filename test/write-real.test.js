@@ -13,6 +13,7 @@ const sentryClock = require('@countinghouse/ch-access-sentry/lib/clock');
 const linearClock = require('@countinghouse/ch-access-linear/lib/clock'); // (the search's cutoff for whole texts)
 const fakes = require('./fixtures/write-fakes');
 const {checked} = require('./fixtures/answer-schema');
+const {asBefore} = require('./fixtures/as-before');
 const L = require('../testing/linear-answers');
 
 const LIB = '@countinghouse/ch-access-linear/lib/';
@@ -111,7 +112,7 @@ async function run(s, {dir, clock = () => T0}) {
   const {writePhase} = require('../lib/write');
   const r = await readPhase(s.ctx, input, {clock});
   s.writesFrom = s.calls.length;
-  return checked(await writePhase(s.ctx, r, {notAfter: NOT_AFTER, clock}));
+  return checked(await writePhase(s.ctx, r, {notAfter: NOT_AFTER, clock, file: asBefore(r)}));
 }
 const strip = (out) => {
   for (const k of ['written', 'failed', 'drafted', 'mayHaveBeenMade', 'writtenEarlier']) out[k] = out[k].map(({text, ...e}) => e);
@@ -532,7 +533,7 @@ for (const [form, stored] of [['the link on top', (d) => d], ['the link on the l
         const s = standIn([sentryItem(1)], linear, {clock, frames});
         fakes.real = realActions(dir, clock);
         const r = await require('../lib/read').readPhase(s.ctx, {...input, notAfter: t + 37000}, {clock});
-        return checked(await require('../lib/write').writePhase(s.ctx, r, {notAfter: t + 37000, clock}));
+        return checked(await require('../lib/write').writePhase(s.ctx, r, {notAfter: t + 37000, clock, file: asBefore(r)}));
       };
       const first = await runAt(T0);
       assert.deepStrictEqual(first.written.map((w) => [w.kind, w.identifier]), [['create', 'ENG-90']]);

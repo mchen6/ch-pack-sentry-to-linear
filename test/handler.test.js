@@ -114,7 +114,7 @@ test('the answer is the report with what was written, failed, may have been made
   const url = 'https://linear.app/acme-example/issue/ENG-90/fixture';
   const linearId = 'c0000000-0000-4000-8000-000000000090';
   fakes.answers = (action, input) => ({written: true, kind: 'create', linearId, identifier: 'ENG-90', url, teamId: TEAM});
-  const r = await handler({projects: ['acme-api']}, s.ctx);
+  const r = await handler({projects: ['acme-api'], file: ['ACME-API-1']}, s.ctx);
   assert.deepStrictEqual(r.output.written, [{shortId: 'ACME-API-1', kind: 'create', linearId, identifier: 'ENG-90', url, teamId: TEAM}]);
   for (const k of ['writtenEarlier', 'failed', 'mayHaveBeenMade', 'drafted']) assert.deepStrictEqual(r.output[k], [], k);
   assert.strictEqual(r.output.issues.length, 1, 'the report is in the answer');
@@ -160,7 +160,7 @@ test('a GitHub call not answered by the step\'s cutoff: the issue is unread, and
     }}});
     fakes.answers = () => ({written: true, kind: 'create', linearId: 'c0000000-0000-4000-8000-000000000090',
       identifier: 'ENG-90', url: 'https://linear.app/acme-example/issue/ENG-90/fixture', teamId: TEAM});
-    const r = await handler({projects: ['acme-api']}, ctx);
+    const r = await handler({projects: ['acme-api'], file: ['ACME-API-1']}, ctx);
     assert.strictEqual(asked, 1);
     assert.strictEqual(clock.now(), T0 + 37000 - RESERVE_MS);
     assert.strictEqual(r.output.issues[0].github.state, 'unread');

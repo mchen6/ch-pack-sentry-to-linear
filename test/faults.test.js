@@ -15,6 +15,7 @@ const sentryClock = require('@countinghouse/ch-access-sentry/lib/clock');
 const linearClock = require('@countinghouse/ch-access-linear/lib/clock'); // (the search's cutoff for whole texts)
 const fakes = require('./fixtures/write-fakes');
 const {checked} = require('./fixtures/answer-schema');
+const {asBefore} = require('./fixtures/as-before');
 const L = require('../testing/linear-answers');
 const {readPhase} = require('../lib/read');
 const {writePhase} = require('../lib/write');
@@ -113,7 +114,7 @@ async function run(s, dir, {partFails = () => false} = {}) {
     return partFails(address, partCalls[address]) ? Promise.reject(new Error('the part could not be reached')) : s.ctx.call(address, args);
   };
   const r = await readPhase(ctx, input, {clock});
-  return {out: checked(await writePhase(s.ctx, r, {notAfter: NOT_AFTER, clock})), partCalls};
+  return {out: checked(await writePhase(s.ctx, r, {notAfter: NOT_AFTER, clock, file: asBefore(r)})), partCalls};
 }
 const saves = (s) => s.calls.filter((c) => c.remote === 'linear' && (c.tool === 'save_issue' || c.tool === 'save_comment'));
 const linearCalls = (s) => s.calls.filter((c) => c.remote === 'linear');
@@ -220,7 +221,7 @@ test('two runs at once on one machine: one writes, the other fails as a duplicat
   const b = standIn([sentryItem(1)], live);
   fakes.real = realActions(dir);
   const [ra, rb] = await Promise.all([readPhase(a.ctx, input, {clock}), readPhase(b.ctx, input, {clock})]);
-  const outs = (await Promise.all([writePhase(a.ctx, ra, {notAfter: NOT_AFTER, clock}), writePhase(b.ctx, rb, {notAfter: NOT_AFTER, clock})])).map(checked);
+  const outs = (await Promise.all([writePhase(a.ctx, ra, {notAfter: NOT_AFTER, clock, file: asBefore(ra)}), writePhase(b.ctx, rb, {notAfter: NOT_AFTER, clock, file: asBefore(rb)})])).map(checked);
   assert.deepStrictEqual(outs.map((o) => ids(o.written).length).sort(), [0, 1]);
   const loser = outs.find((o) => o.written.length === 0);
   assert.deepStrictEqual(loser.failed.map((e) => [e.shortId, e.why]), [['ACME-API-1', 'dup']]);

@@ -343,8 +343,8 @@ test('the status is said in Sentry\'s own word, except unresolved; one it can\'t
 // business's words, 12-17: the README's look paragraph and the lines that name the look, and the look's refusals
 test('the README says the look in the cleared words', () => {
   const readme = require('./fixtures/text-lines').linesOf(path.join(REPO, 'README.md'));
-  assert.ok(readme.includes('Two tools: `sentry_to_linear`, which files Sentry issues in Linear, and `sentry_to_linear_lookup`, which only looks.'));
-  assert.ok(readme.some((l) => l.includes(' Whatever it finds to file or comment on, it tries to write to Linear; to look without writing, use `sentry_to_linear_lookup`. ')));
+  assert.ok(readme.includes('Two tools: `sentry_to_linear`, which drafts Sentry issues for Linear and files the ones you name, and `sentry_to_linear_lookup`, which only looks.'));
+  assert.ok(readme.some((l) => l.includes(' It comments where Linear already has the issue, and creates only the issues named in the file input; to look without writing, use `sentry_to_linear_lookup`. ')));
   assert.ok(readme.includes('`sentry_to_linear_lookup` only reads: it never writes to Linear or Sentry. Give it 1 to 10 Sentry short ids, in any project of the '
     + 'organization and any status, or 1 to 3 projects and a window as above, for their 10 most frequent unresolved issues together. For each issue it says '
     + 'whether it is already filed in Linear (yes, possibly or no, with the Linear issue), its status when Sentry marks it other than unresolved, who could '

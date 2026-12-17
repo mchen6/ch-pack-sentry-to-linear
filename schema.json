@@ -30,6 +30,18 @@
             "description": "The GitHub repository a Sentry project's code is in, as <owner>/<repository>, with :<folder> after it if the paths in its stack traces don't start at the repository's top: acme-example/api:src. It is used only when exactly one Sentry project in this run has no entry in the githubRepos setting.",
             "type": "string",
             "maxLength": 641
+          },
+          "file": {
+            "title": "the issues to file, by Sentry short id",
+            "description": "The short ids of the drafts the user chose to file, after seeing them. Only these are created. One with a possible match is created saying it may be the same; one matching an open Linear issue gets its comment instead; one matching a closed one stays a draft. Left out, no new issue is created.",
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z0-9][A-Z0-9_-]{0,49}-[0-9A-Z]{1,12}$"
+            }
           }
         },
         "required": [
@@ -1026,12 +1038,44 @@
                 "why": {
                   "enum": [
                     "possibleMatch",
+                    "notNamed",
                     "closedMatch",
                     "late",
                     "stopped",
                     "storeUnread",
                     "capped",
                     "cleaningUnreachable"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "shortId",
+                "why",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "notFiled": {
+            "title": "named to be filed, but not filed, and why",
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "properties": {
+                "shortId": {
+                  "type": "string",
+                  "pattern": "^[A-Z0-9][A-Z0-9_-]{0,49}-[0-9A-Z]{1,12}$"
+                },
+                "why": {
+                  "enum": [
+                    "notInRun",
+                    "notChecked",
+                    "undecided"
                   ]
                 },
                 "text": {
@@ -1057,7 +1101,8 @@
           "writtenEarlier",
           "failed",
           "mayHaveBeenMade",
-          "drafted"
+          "drafted",
+          "notFiled"
         ],
         "additionalProperties": false
       }

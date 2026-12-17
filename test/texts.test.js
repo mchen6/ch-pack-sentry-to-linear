@@ -44,8 +44,10 @@ test('a write that failed: each class in its own words, the stop lines on the en
 
 test('a write drafted: each reason in its own words; a possible match named with its link, or alone without one', () => {
   const rows = [
-    [{why: 'possibleMatch'}, {possibleMatch: 'ENG-77', url: 'https://linear.app/acme-example/issue/ENG-77'}, 'Drafted: this may already be in Linear as ENG-77 https://linear.app/acme-example/issue/ENG-77.'],
-    [{why: 'possibleMatch'}, {possibleMatch: 'ENG-77', url: null}, 'Drafted: this may already be in Linear as ENG-77.'],
+    [{why: 'possibleMatch'}, {possibleMatch: 'ENG-77', url: 'https://linear.app/acme-example/issue/ENG-77'}, 'Drafted: this may already be in Linear as ENG-77 https://linear.app/acme-example/issue/ENG-77. If it isn\'t, name its short id in the file input to file it.'],
+    [{why: 'possibleMatch'}, {possibleMatch: 'ENG-77', url: null}, 'Drafted: this may already be in Linear as ENG-77. If it isn\'t, name its short id in the file input to file it.'],
+    // (business's words pending, 12-17: a new issue is filed only when named)
+    [{why: 'notNamed'}, {}, 'Drafted: a new issue is filed only when you name it. To file this one, name its short id in the file input.'],
     [{why: 'closedMatch'}, {match: 'ENG-42', url: 'https://linear.app/acme-example/issue/ENG-42'},
       'Drafted: this matches the closed Linear issue ENG-42 https://linear.app/acme-example/issue/ENG-42, so this pack doesn\'t write to it. If the error is back, reopen that issue or add to it by hand.'],
     [{why: 'closedMatch'}, {match: 'ENG-42', url: null}, 'Drafted: this matches the closed Linear issue ENG-42, so this pack doesn\'t write to it. If the error is back, reopen that issue or add to it by hand.'],
@@ -57,6 +59,12 @@ test('a write drafted: each reason in its own words; a possible match named with
     [{why: 'cleaningUnreachable'}, {}, 'The cleaning steps couldn\'t be reached, so nothing was written, and the drafts leave out Sentry\'s text.']
   ];
   for (const [d, extra, want] of rows) assert.strictEqual(texts.draftedText(d, extra), want, `${d.why} ${JSON.stringify(extra)}`);
+});
+
+test('a named issue not filed: each reason in its own words', () => {
+  const rows = [['notInRun', 'Not filed: this run didn\'t list it, for these projects and window.'], ['notChecked', 'Not filed: Sentry listed it, but it couldn\'t be read.'],
+    ['undecided', 'Not filed: whether it\'s already in Linear couldn\'t be told.']];
+  for (const [why, want] of rows) assert.strictEqual(texts.notFiledText({shortId: 'ACME-API-1', why}), want, why);
 });
 
 test('a write that may have been made, this run\'s or an earlier one\'s; an earlier run\'s write, with its link or its id alone', () => {

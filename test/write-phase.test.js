@@ -11,6 +11,7 @@ const sentryClock = require('@countinghouse/ch-access-sentry/lib/clock');
 const linearClock = require('@countinghouse/ch-access-linear/lib/clock'); // (the search's cutoff for whole texts)
 const fakes = require('./fixtures/write-fakes');
 const {checked} = require('./fixtures/answer-schema');
+const {asBefore} = require('./fixtures/as-before');
 
 const PARTS_DIR = path.join(__dirname, 'fixtures', 'parts');
 const ORG = 'acme-example';
@@ -62,7 +63,7 @@ async function runWithText(s, {clock = () => T0, chainForTests} = {}) {
   const {readPhase} = require('../lib/read');
   const {writePhase} = require('../lib/write');
   const r = await readPhase(s.ctx, input, {clock, chainForTests});
-  return checked(await writePhase(s.ctx, r, {notAfter: NOT_AFTER, clock}));
+  return checked(await writePhase(s.ctx, r, {notAfter: NOT_AFTER, clock, file: asBefore(r)}));
 }
 // the answer's lists without each entry's line (the rows below pin the outcomes; the line has its own row)
 async function run(s, opts) {
@@ -129,7 +130,7 @@ async function laterRun({issues, open, answer}) {
   const read = await readPhase(s.ctx, input, {clock: () => t});
   t = NOT_AFTER - 15000;
   fakes.answers = async (action, i) => { t += 3000; return answer(action, i); };
-  return checked(await writePhase(s.ctx, read, {notAfter: NOT_AFTER, clock: () => t}));
+  return checked(await writePhase(s.ctx, read, {notAfter: NOT_AFTER, clock: () => t, file: asBefore(read)}));
 }
 
 test('a later run, the issues already in Linear the most frequent: the new ones are created before any comment, in the report\'s order, and the answer\'s lists keep the report\'s order', async () => {
@@ -426,12 +427,12 @@ test('every entry says what happened in its line, and the summary counts each cl
     ['ACME-API-2', `Not written: its Linear issue is no longer open. ${AFTER}`],
     ['ACME-API-3', 'This pack has reached its limit on new issues in this team (at most 20 for each Sentry organization in any 24 hours), so the rest of the new issues are drafts.']]);
   assert.deepStrictEqual(out.drafted.map((d) => [d.shortId, d.why, d.text]), [
-    ['ACME-API-4', 'possibleMatch', 'Drafted: this may already be in Linear as ENG-77 https://linear.app/acme-example/issue/ENG-77.'],
+    ['ACME-API-4', 'possibleMatch', 'Drafted: this may already be in Linear as ENG-77 https://linear.app/acme-example/issue/ENG-77. If it isn\'t, name its short id in the file input to file it.'],
     ['ACME-API-5', 'closedMatch', 'Drafted: this matches the closed Linear issue ENG-43 https://linear.app/acme-example/issue/ENG-43, so this pack doesn\'t write to it. If the error is back, reopen that issue or add to it by hand.'],
     ['ACME-API-6', 'capped', 'Drafted: new issues aren\'t being written in this run (see above).']]);
   assert.deepStrictEqual(out.writtenEarlier.map((w) => w.text), ['Written by an earlier run in about the last day: ENG-60 https://linear.app/acme-example/issue/ENG-60']);
   assert.strictEqual(out.summary, '6 Sentry issues in the window, most frequent first: 1 with a Linear issue (not written); 2 with none (1 created, 1 drafted); '
-    + '2 matched a closed Linear issue (1 not written, 1 drafted); 1 with a possible match to check (an issue drafted).');
+    + '2 matched a closed Linear issue (1 not written, 1 drafted); 1 with a possible match to check (an issue drafted). New issues are filed only when you name them: give the short ids of the drafts to file in the file input.');
 });
 
 test('a possible or closed match whose link isn\'t in Linear\'s shape is named by its id alone; a may-have-been-made write says so', async () => {
@@ -440,7 +441,7 @@ test('a possible or closed match whose link isn\'t in Linear\'s shape is named b
   fallback: (q) => (q.startsWith('ACME-API-1 ') ? [linearItem({id: 'ENG-77', url: urlOf('ENG-78'), title: 'Times out (ACME-API-1)'})] : [])});
   fakes.answers = () => ({written: false, why: 'unknown', detail: 'fixed text'});
   const out = await runWithText(s);
-  assert.deepStrictEqual(out.drafted.map((d) => d.text), ['Drafted: this may already be in Linear as ENG-77.',
+  assert.deepStrictEqual(out.drafted.map((d) => d.text), ['Drafted: this may already be in Linear as ENG-77. If it isn\'t, name its short id in the file input to file it.',
     'Drafted: this matches the closed Linear issue ENG-43, so this pack doesn\'t write to it. If the error is back, reopen that issue or add to it by hand.']);
   assert.deepStrictEqual(out.mayHaveBeenMade.map((m) => m.text), ['Linear didn\'t confirm this issue, so it may have been made. Check the team before adding it by hand.']);
 });
