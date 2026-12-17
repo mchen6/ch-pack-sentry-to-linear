@@ -398,7 +398,8 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
           'No commit could be checked (no GitHub repository is set for this Sentry project).'].join('\n')});
       assert.deepStrictEqual(draftOf(MATCHED), {kind: 'comment', on: 'ENG-1',
         body: [`Added by countinghouse from Sentry; events through ${dayOf(items[1].lastSeen)}`,
-          `New events of ${MATCHED}: ${counts}; last seen ${dayOf(items[1].lastSeen)}.`, `Sentry issue: ${linkOf(MATCHED)}`].join('\n')});
+          `Sentry counts 3 events of ${MATCHED} from ${from} to ${to}, 1 user affected; last seen ${dayOf(items[1].lastSeen)}. This period can overlap the one in an earlier comment.`,
+          `Sentry issue: ${linkOf(MATCHED)}`].join('\n')});
 
       // Sentry: the org check, one search, then the issues' details, at once
       ordered('sentry', [['find_organizations', ORG], ['search_issues', `is:unresolved project:${PROJECT} lastSeen:-7d`],

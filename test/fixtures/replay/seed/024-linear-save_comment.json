@@ -7,7 +7,7 @@
   "request": {
     "arguments": {
       "issueId": "00000000-0000-4000-a000-000000000002",
-      "body": "Added by countinghouse from Sentry; events through 2026-12-01\nNew events of ACME-API-2: 98 events from 2026-11-24 to 2026-12-01, 1 user affected (Sentry's counts); last seen 2026-12-01.\nSentry issue: https://acme-example.sentry.io/issues/ACME-API-2"
+      "body": "Added by countinghouse from Sentry; events through 2026-12-01\nSentry counts 98 events of ACME-API-2 from 2026-11-24 to 2026-12-01, 1 user affected; last seen 2026-12-01. This period can overlap the one in an earlier comment.\nSentry issue: https://acme-example.sentry.io/issues/ACME-API-2"
     }
   },
   "result": {
