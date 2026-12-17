@@ -341,7 +341,7 @@ test('the status is said in Sentry\'s own word, except unresolved; one it can\'t
 
 // business's words, 12-17: the README's look paragraph and the lines that name the look, and the look's refusals
 test('the README says the look in the cleared words', () => {
-  const readme = require('node:fs').readFileSync(path.join(REPO, 'README.md'), 'utf8').split('\n');
+  const readme = require('./fixtures/text-lines').linesOf(path.join(REPO, 'README.md'));
   assert.ok(readme.includes('Two tools: `sentry_to_linear`, which files Sentry issues in Linear, and `sentry_to_linear_lookup`, which only looks.'));
   assert.ok(readme.some((l) => l.includes(' Whatever it finds to file or comment on, it tries to write to Linear; to look without writing, use `sentry_to_linear_lookup`. ')));
   assert.ok(readme.includes('`sentry_to_linear_lookup` only reads: it never writes to Linear or Sentry. Give it 1 to 10 Sentry short ids, in any project of the '

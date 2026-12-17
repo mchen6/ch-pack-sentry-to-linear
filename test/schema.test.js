@@ -5,7 +5,6 @@
 // the largest answer the tests can build stays inside the output schema.
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('node:fs');
 const path = require('node:path');
 const {makeStandIn} = require('../testing/stand-in');
 const fakes = require('./fixtures/write-fakes');
@@ -49,7 +48,7 @@ test('the window a caller may give is said where it is read: the tool\'s descrip
   const SEEN = 'Reads the unresolved Sentry issues seen in the last 1, 7, 14 or 30 days (7 if not given) in 1 to 3 projects ';
   const {description} = api.device.serviceList['urn:ch-packs:serviceID:reportService'].actionList[0];
   assert.ok(description.startsWith(SEEN), description.slice(0, 160));
-  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8').split('\n').some((l) => l.startsWith(SEEN)));
+  assert.ok(require('./fixtures/text-lines').linesOf(path.join(__dirname, '..', 'README.md')).some((l) => l.startsWith(SEEN)));
   assert.deepStrictEqual(schema.reportService.sentry_to_linear.input.properties.window,
     {title: 'how many days back to read: 1, 7, 14 or 30; 7 if not given', type: 'integer', minimum: 1, maximum: 30, default: 7});
 });
