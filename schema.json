@@ -1090,6 +1090,10 @@
               ],
               "additionalProperties": false
             }
+          },
+          "more": {
+            "title": "Sentry's search gave more than 10 issues: only its 10 most frequent were taken, and the rest weren't read",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1102,7 +1106,8 @@
           "failed",
           "mayHaveBeenMade",
           "drafted",
-          "notFiled"
+          "notFiled",
+          "more"
         ],
         "additionalProperties": false
       }
@@ -1532,6 +1537,10 @@
               "notChecked"
             ],
             "additionalProperties": false
+          },
+          "more": {
+            "title": "Sentry's search gave more than 10 issues: only its 10 most frequent were taken, and the rest weren't read",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1540,7 +1549,8 @@
           "issues",
           "couldntTell",
           "writesUnread",
-          "coverage"
+          "coverage",
+          "more"
         ],
         "additionalProperties": false
       }
@@ -1578,6 +1588,50 @@
           }
         }
       }
+    }
+  },
+  "prompts": {
+    "sentry_is_filed": {
+      "type": "object",
+      "properties": {
+        "short_id": {
+          "type": "string",
+          "description": "a Sentry short id, as Sentry shows it (PROJECT-1A2)",
+          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,49}-[0-9A-Z]{1,12}$"
+        }
+      },
+      "required": [
+        "short_id"
+      ],
+      "additionalProperties": false
+    },
+    "sentry_not_filed": {
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "string",
+          "description": "Sentry project slugs, separated by commas: 1 to 3",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,49}$|^[a-z0-9][a-z0-9_-]{0,49}, ?[a-z0-9][a-z0-9_-]{0,49}$|^[a-z0-9][a-z0-9_-]{0,49}, ?[a-z0-9][a-z0-9_-]{0,49}, ?[a-z0-9][a-z0-9_-]{0,49}$"
+        }
+      },
+      "required": [
+        "projects"
+      ],
+      "additionalProperties": false
+    },
+    "sentry_draft_then_file": {
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "string",
+          "description": "Sentry project slugs, separated by commas: 1 to 3",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,49}$|^[a-z0-9][a-z0-9_-]{0,49}, ?[a-z0-9][a-z0-9_-]{0,49}$|^[a-z0-9][a-z0-9_-]{0,49}, ?[a-z0-9][a-z0-9_-]{0,49}, ?[a-z0-9][a-z0-9_-]{0,49}$"
+        }
+      },
+      "required": [
+        "projects"
+      ],
+      "additionalProperties": false
     }
   }
 }

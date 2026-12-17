@@ -2,7 +2,7 @@
   "device": {
     "friendlyName": "ch-pack-sentry-to-linear",
     "manufacturer": "ch-packs",
-    "modelDescription": "Scenario module of the ch-packs family: reads a Sentry organization's unresolved errors through ch-access-sentry, matches each against Linear through ch-access-linear, and writes a new issue or a comment in Linear for each, where it can, one at a time, only through ch-access-linear's write tools and within their limits. Every free-text field Sentry gives, and the name of each failed CI job GitHub gives, is cleaned by ch-step-log-clean and ch-step-redact before it is shown or written; a field that can't be cleaned safely is withheld. Anything it doesn't write is listed in the answer with the reason; a new issue or comment it held back is returned as a draft for the person to copy.",
+    "modelDescription": "Two tools for a Sentry organization's unresolved errors: sentry_to_linear_lookup says which are filed in Linear and who could look at them, and writes nothing; sentry_to_linear comments on the issues already open in Linear, drafts the rest, and creates only the ones the user names. It reads Sentry through ch-access-sentry and Linear through ch-access-linear, and writes only through ch-access-linear's write tools, one at a time and within their limits. Every free-text field Sentry gives, and the name of each failed CI job GitHub gives, is cleaned by ch-step-log-clean and ch-step-redact before it is shown or written; a field that can't be cleaned safely is withheld. Anything it doesn't write is listed in the answer with the reason, and a new issue or comment it doesn't write is returned as a draft.",
     "serviceList": {
       "urn:ch-packs:serviceID:reportService": {
         "actionList": [
@@ -40,6 +40,50 @@
           }
         ]
       }
-    }
+    },
+    "promptList": [
+      {
+        "name": "sentry_is_filed",
+        "title": "Is this Sentry issue filed in Linear?",
+        "description": "Whether a Sentry issue is filed in Linear, and who could look at it. Nothing is written.",
+        "arguments": {
+          "schema": "/prompts/sentry_is_filed"
+        },
+        "messages": [
+          {
+            "role": "user",
+            "text": "Use sentry_to_linear_lookup on the Sentry issue {{short_id}} and tell me whether it's filed in Linear and who could look at it."
+          }
+        ]
+      },
+      {
+        "name": "sentry_not_filed",
+        "title": "Which of this week's top Sentry errors aren't filed?",
+        "description": "The most frequent unresolved errors of the last 7 days in the projects named, and which of them aren't filed in Linear yet. Nothing is written.",
+        "arguments": {
+          "schema": "/prompts/sentry_not_filed"
+        },
+        "messages": [
+          {
+            "role": "user",
+            "text": "Use sentry_to_linear_lookup on the Sentry projects {{projects}} for the last 7 days and tell me which of the most frequent errors aren't filed in Linear yet, and who could look at each."
+          }
+        ]
+      },
+      {
+        "name": "sentry_draft_then_file",
+        "title": "Draft Linear issues for this week's Sentry errors, then file the ones I name",
+        "description": "Comments on the errors already open in Linear and drafts the rest; files only the drafts you then name.",
+        "arguments": {
+          "schema": "/prompts/sentry_draft_then_file"
+        },
+        "messages": [
+          {
+            "role": "user",
+            "text": "Use sentry_to_linear on the Sentry projects {{projects}} for the last 7 days without the file input, and show me the drafts and any comments it added. Don't file anything until I name the short ids to file; then run it again with exactly those in the file input."
+          }
+        ]
+      }
+    ]
   }
 }

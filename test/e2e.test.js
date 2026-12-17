@@ -339,7 +339,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
       assert.strictEqual(out.summary, 'Sentry returned no unresolved issue in the window for the projects asked. If you expected some, check the project names, and that your Sentry key\'s user is a member of those projects.');
       assert.deepStrictEqual(tools('sentry'), ['find_organizations', 'search_issues']);
       assert.deepStrictEqual(standIns.sentry.calls[1].args, {organizationSlug: ORG, regionUrl: 'https://us.sentry.io',
-        query: `is:unresolved project:${PROJECT} lastSeen:-7d`, limit: 10, sort: 'freq', period: '7d'});
+        query: `is:unresolved project:${PROJECT} lastSeen:-7d`, limit: 11, sort: 'freq', period: '7d'});
       assert.deepStrictEqual(tools('linear'), ['get_team']);
       assert.deepStrictEqual(tools('github'), []);
       noErrors();
@@ -709,7 +709,7 @@ test('sentryOrg unset, one organization seen: it is read, from the same calls as
   assert.strictEqual(r.structuredContent.summary, 'Sentry returned no unresolved issue in the window for the projects asked. If you expected some, check the project names, and that your Sentry key\'s user is a member of those projects.');
   assert.deepStrictEqual(standIns.sentry.calls.map((c) => [c.tool, c.args]), [
     ['find_organizations', {}],
-    ['search_issues', {organizationSlug: ORG, regionUrl: 'https://us.sentry.io', query: `is:unresolved project:${PROJECT} lastSeen:-7d`, limit: 10, sort: 'freq', period: '7d'}]]);
+    ['search_issues', {organizationSlug: ORG, regionUrl: 'https://us.sentry.io', query: `is:unresolved project:${PROJECT} lastSeen:-7d`, limit: 11, sort: 'freq', period: '7d'}]]);
 }));
 
 // several seen: the part's refusal reaches the caller as its answer, naming only the slug-shaped names it put in
@@ -896,7 +896,8 @@ test('the look in a real runtime: listed as read-only, it reads Linear and never
     assert.deepStrictEqual([of(NEW).filed, of(MATCHED).filed.answer, of(MATCHED).filed.linear.id, of(STARTED).filed], [{answer: 'no'}, 'yes', 'ENG-2', {answer: 'no'}], `look ${n}`);
     assert.deepStrictEqual(out.issues.map((x) => [x.shortId, x.writeNotFinished]).sort(), [[NEW, false], [MATCHED, false], [STARTED, true]], `look ${n}`);
     assert.strictEqual(out.writesUnread, false, `look ${n}`);
-    for (const s of [`${MATCHED}: filed as ENG-2.`, `${NEW}: not filed.`, `${STARTED}: not filed. Nobody found: no GitHub repository is set for this project. A write from this machine for it isn't known to have finished.`]) {
+    for (const s of [`${MATCHED}: filed as ENG-2.`, `${NEW}: not filed.`, `${STARTED}: not filed. A write from this machine for it isn't known to have finished.`,
+      `Nobody found for ${NEW}, ${MATCHED} and ${STARTED}: the githubRepos setting names no repository for ${PROJECT}.`]) {
       assert.ok(out.summary.includes(s), `look ${n}: ${out.summary}`);
     }
     assert.ok(tools('linear').every((x) => READS.includes(x)), `look ${n}: ${tools('linear')}`);

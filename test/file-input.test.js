@@ -102,19 +102,19 @@ function linearSide(saves) {
     return new Error(`no route for ${tool}`);
   };
 }
-function standIn(saves) {
+function standIn(saves, items = ITEMS) {
   const sentry = (tool, args) => {
     if (tool === 'find_organizations') return sentryResult({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`}], hasMore: false, nextCursor: null});
-    if (tool === 'search_issues') return sentryResult({issues: ITEMS});
+    if (tool === 'search_issues') return sentryResult({issues: items});
     if (args.issueId === 'ACME-API-7') return {isError: true, content: [{type: 'text', text: 'Internal Error'}]};
     return sentryResult({issue: {shortId: args.issueId, firstSeen: '2026-11-30T10:00:00Z'}, event: {tags: [{key: 'level', value: 'error'}], exceptions: []}});
   };
   return makeStandIn({sentry, linear: linearSide(saves), clock: () => T0, partsDir: PARTS_DIR,
     settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}}});
 }
-async function run({file, seed = [], clock = () => T0} = {}) {
+async function run({file, seed = [], clock = () => T0, items} = {}) {
   const saves = [];
-  const s = standIn(saves);
+  const s = standIn(saves, items);
   const dir = await freshStore(seed);
   fakes.real = realActions(dir, clock);
   const {readPhase} = require('../lib/read');
@@ -217,4 +217,32 @@ test('every save_issue is of a named id, whichever subset of the creating issues
     for (const id of named) assert.ok(saves.includes(id), `${id} named and created`);
     assert.ok(CREATING.every((id) => named.includes(id) || !saves.includes(id)));
   }
+});
+
+// more, in the filing tool's answer: one sentence when Sentry's search gave an 11th issue, nothing when not, and a search
+// not made keeps its own words (business's words pending, 12-17)
+const MORE = 'Sentry\'s search gave more than 10 issues: only its 10 most frequent were taken, and the rest weren\'t read.';
+const count = (s, part) => s.split(part).length - 1;
+
+test('more: an 11th issue from Sentry\'s search is said once in the summary, with nothing created (d)', async () => {
+  const {out, saves} = await run({items: Array.from({length: 11}, (_, k) => sentryItem(k + 1))});
+  assert.strictEqual(out.more, true);
+  assert.strictEqual(count(out.summary, MORE), 1, out.summary);
+  assert.deepStrictEqual(saves, []);
+});
+
+test('more false with 10 issues: no sentence about the rest, and nothing saying these are all (c)', async () => {
+  const {out} = await run({items: Array.from({length: 10}, (_, k) => sentryItem(k + 1))});
+  assert.strictEqual(out.more, false);
+  assert.ok(!out.summary.includes('Sentry\'s search gave more') && !/\ball\b|these are the/i.test(out.summary), out.summary);
+});
+
+test('the summary\'s words for more and for a search not made (a, b)', () => {
+  const {summaryText, NOT_SEARCHED} = require('../lib/texts');
+  assert.strictEqual(summaryText([], 0, [], {deadlineHit: true}), NOT_SEARCHED);
+  assert.ok(!summaryText([], 0, [], {deadlineHit: true}).includes(MORE));
+  const rows = [{category: 'none', outcome: 'drafted'}];
+  const s = summaryText(rows, 1, [], {deadlineHit: true, more: true});
+  assert.strictEqual(count(s, MORE), 1, s);
+  assert.ok(!summaryText(rows, 0, [], {more: false}).includes(MORE));
 });

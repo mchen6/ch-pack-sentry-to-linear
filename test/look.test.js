@@ -163,7 +163,7 @@ test('filed: yes with the open, closed or seen-again issue, possibly with the ru
 test('who: nobody, with why, when neither Sentry nor GitHub names anyone', async () => {
   const output = await answered(PATHS['not filed']);
   assert.deepStrictEqual(output.issues[0].who, {sentryAssignee: null, assigneeWithheld: false, commits: [], nobody: 'unset'});
-  assert.ok(output.summary.includes('Nobody found: no GitHub repository is set for this project.'), output.summary);
+  assert.ok(output.summary.includes('Nobody found: the githubRepos setting names no repository for acme-api.'), output.summary);
 });
 
 test('a search Linear doesn\'t answer leaves the issue untold, with why; nothing is said filed or not', async () => {
@@ -219,19 +219,23 @@ test('who and filed are said in business\'s words (12-17)', () => {
     'A file whose name can\'t be shown here last changed on 2026-12-01, by an author with no GitHub login.']);
   assert.deepStrictEqual(T.whoText({sentryAssignee: null, assigneeWithheld: true, commits: [], nobody: 'off'}), ['Sentry\'s assignee for it can\'t be shown here, or couldn\'t be read.']);
   const nobody = {
-    off: 'looking up the files\' history is turned off',
+    off: 'no GitHub token is set up, so no commit was looked up',
     notAllowed: 'no GitHub key is allowed for these calls',
-    unset: 'no GitHub repository is set for this project',
     unreadable: 'the githubRepos setting couldn\'t be read',
     noFiles: 'the error\'s stack names no file to look up',
     unread: 'GitHub\'s history couldn\'t be read this time',
     // business's words (12-17): what GitHub found, which is true too of a path that isn't in the repository
     noHistory: 'GitHub found no commit on the default branch to the files checked from its stack (at most its first 3) in the year before the error was first seen'
   };
-  assert.deepStrictEqual(Object.keys(T.WHO_NOBODY).sort(), Object.keys(nobody).sort());
+  assert.deepStrictEqual(Object.keys(T.WHO_NOBODY).sort(), [...Object.keys(nobody), 'unset'].sort());
   for (const [why, words] of Object.entries(nobody)) {
     assert.deepStrictEqual(T.whoText({sentryAssignee: null, commits: [], nobody: why}), [`Nobody found: ${words}.`], why);
   }
+  // (business's words pending, 12-17: the setting and the project named, never a guess about the key)
+  assert.deepStrictEqual(T.whoText({sentryAssignee: null, commits: [], nobody: 'unset'}, {project: 'acme-api'}),
+    ['Nobody found: the githubRepos setting names no repository for acme-api.']);
+  // (no project to name: Sentry's item for it gave none)
+  assert.deepStrictEqual(T.whoText({sentryAssignee: null, commits: [], nobody: 'unset'}), ['Nobody found: no GitHub repository is set for this issue\'s project.']);
   const lin = {id: 'ENG-12', url: null};
   assert.strictEqual(T.filedText('ACME-API-1', {answer: 'possibly', linear: lin, by: 'words'}),
     'ACME-API-1: possibly filed as ENG-12: ENG-12\'s title and the error\'s file or function match, but its description has no link to the issue.');
@@ -418,4 +422,104 @@ test('a possible match found by the link Linear\'s search by the link missed is 
   const T = require('../lib/lookup-texts');
   assert.strictEqual(T.filedText('ACME-API-1', {answer: 'possibly', linear: {id: 'ENG-12', url: null}, by: 'link'}),
     'ACME-API-1: possibly filed as ENG-12: ENG-12\'s description holds the link, but Linear\'s search by the link didn\'t find it.');
+});
+
+test('the same nobody for several issues is said once, naming them; reasons that differ stay with each issue', () => {
+  const {answerOf} = require('../lib/lookup');
+  const entry = (n, github) => ({shortId: `ACME-API-${n}`, link: `https://${ORG}.sentry.io/issues/ACME-API-${n}`, title: 't', level: 'error',
+    firstSeen: '2026-11-30T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', owner: {assignedTo: null}, github});
+  const run = (githubs, projects = githubs.map(() => 'acme-api')) => answerOf({sentry: {org: ORG, issues: githubs.map((g, k) => ({shortId: `ACME-API-${k + 1}`, project: projects[k]}))},
+    report: {window: {from: '2026-11-24T12:00:00Z', to: '2026-12-01T12:00:00Z'}, coverage: {issuesListed: githubs.length, calls: 1, deadlineHit: false, notChecked: []},
+      issues: githubs.map((g, k) => entry(k + 1, g))},
+    decisions: githubs.map((g, k) => ({shortId: `ACME-API-${k + 1}`, action: 'create'})), pending: null, assigneesNamed: new Set()}, {projects: ['acme-api'], days: 7});
+  const unset = {state: 'noRepo', why: 'unset'};
+  const three = run([unset, unset, unset]);
+  assert.strictEqual(three.summary, 'ACME-API-1: not filed. ACME-API-2: not filed. ACME-API-3: not filed. '
+    + 'Nobody found for ACME-API-1, ACME-API-2 and ACME-API-3: the githubRepos setting names no repository for acme-api.');
+  assert.ok(three.issues.every((i) => i.who.nobody === 'unset'), 'the answer\'s own field is kept for each');
+  const two = run([{state: 'off'}, {state: 'off'}]);
+  assert.strictEqual(two.summary, 'ACME-API-1: not filed. ACME-API-2: not filed. Nobody found for ACME-API-1 and ACME-API-2: no GitHub token is set up, so no commit was looked up.');
+  // two projects with no repository: the words differ, so each issue keeps its own
+  const mixed = run([unset, unset], ['acme-api', 'acme-web']);
+  assert.strictEqual(mixed.summary, 'ACME-API-1: not filed. Nobody found: the githubRepos setting names no repository for acme-api. '
+    + 'ACME-API-2: not filed. Nobody found: the githubRepos setting names no repository for acme-web.');
+  const one = run([unset, {state: 'noFiles'}]);
+  assert.ok(one.summary.includes('ACME-API-1: not filed. Nobody found: the githubRepos setting names no repository for acme-api.'), one.summary);
+  assert.ok(one.summary.includes('ACME-API-2: not filed. Nobody found: the error\'s stack names no file to look up.'), one.summary);
+});
+
+const T = require('../lib/lookup-texts');
+// more (ch-access-sentry's: true only when Sentry's search gave an 11th issue): one sentence when true, nothing when
+// false, and a search not made keeps its own words (business's words pending, 12-17)
+const MORE = 'Sentry\'s search gave more than 10 issues: only its 10 most frequent were taken, and the rest weren\'t read.';
+const many = (n) => (tool, args) => {
+  if (tool === 'search_issues') return result({issues: Array.from({length: n}, (_, k) => ({...item, shortId: `ACME-API-${k + 1}`}))});
+  return sentry(tool, args);
+};
+const count = (s, part) => s.split(part).length - 1;
+
+test('more: Sentry\'s search gave an 11th issue: the look says once that the rest weren\'t read (d)', async () => {
+  const {s} = standInFor(PATHS['not filed'], {sentryRoute: many(11)});
+  const {output} = await require(HANDLER)({projects: ['acme-api']}, s.ctx);
+  assert.ok(lookOutput(output), JSON.stringify(lookOutput.errors));
+  assert.strictEqual(output.more, true);
+  assert.strictEqual(output.issues.length, 10);
+  assert.strictEqual(count(output.summary, MORE), 1, output.summary);
+});
+
+test('more false with 10 issues: nothing about the rest, and nothing saying these are all (c)', async () => {
+  const {s} = standInFor(PATHS['not filed'], {sentryRoute: many(10)});
+  const {output} = await require(HANDLER)({projects: ['acme-api']}, s.ctx);
+  assert.strictEqual(output.more, false);
+  assert.strictEqual(output.issues.length, 10);
+  assert.ok(!output.summary.includes('Sentry\'s search gave more') && !/\ball\b|these are the/i.test(output.summary), output.summary);
+});
+
+test('a search not made (the call\'s time ran out first): the not-searched words alone, never an empty or complete window (a)', async () => {
+  // (the time passes the limit at Sentry's first answer, so its part makes no search: coverage.deadlineHit)
+  let late = false;
+  sentryClock.now = () => (late ? T0 + 37001 : T0);
+  clock.now = sentryClock.now;
+  try {
+    const {s} = standInFor(PATHS['not filed'], {sentryRoute: (tool, args) => { late = true; return sentry(tool, args); }});
+    const {output} = await require(HANDLER)({projects: ['acme-api']}, s.ctx);
+    assert.ok(!s.calls.some((c) => /search_issues/.test(JSON.stringify(c))), 'no search');
+    assert.strictEqual(output.coverage.deadlineHit, true);
+    assert.strictEqual(output.more, false);
+    assert.strictEqual(output.summary, T.NOT_SEARCHED);
+    assert.ok(!output.summary.includes('No unresolved') && !output.summary.includes(MORE), output.summary);
+  } finally {
+    sentryClock.now = () => T0;
+    clock.now = () => T0;
+  }
+});
+
+test('more true and a cutoff after the search: the sentence and each issue not read are both said (b)', () => {
+  const {answerOf} = require('../lib/lookup');
+  const report = {window: {from: '2026-11-24T12:00:00Z', to: '2026-12-01T12:00:00Z'}, coverage: {issuesListed: 10, calls: 3, deadlineHit: true,
+    notChecked: [{shortId: 'ACME-API-2', what: 'not read before the cutoff'}]},
+  issues: [{shortId: 'ACME-API-1', link: LINK, title: 't', level: 'error', firstSeen: '2026-11-30T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', owner: {assignedTo: null}, github: {state: 'off'}}]};
+  const out = answerOf({sentry: {org: ORG, more: true, issues: [{shortId: 'ACME-API-1', project: 'acme-api'}]}, report, decisions: [{shortId: 'ACME-API-1', action: 'create'}], pending: null,
+    assigneesNamed: new Set()}, {projects: ['acme-api'], days: 7});
+  assert.strictEqual(out.more, true);
+  assert.strictEqual(count(out.summary, MORE), 1, out.summary);
+  assert.ok(out.summary.includes('ACME-API-2: not checked: not read before the cutoff.'), out.summary);
+});
+
+test('more with nothing left to show: the look says only that there are no issues, never the sentence about the rest', () => {
+  const {answerOf} = require('../lib/lookup');
+  const report = {window: {from: '2026-11-24T12:00:00Z', to: '2026-12-01T12:00:00Z'}, coverage: {issuesListed: 0, calls: 2, deadlineHit: false, notChecked: []}, issues: []};
+  const out = answerOf({sentry: {org: ORG, more: true, issues: []}, report, decisions: [], pending: null, assigneesNamed: new Set()}, {projects: ['acme-api'], days: 7});
+  assert.strictEqual(out.summary, T.noIssues(['acme-api'], 7));
+});
+
+test('an issue with no project to name keeps its own nobody line: it is never said once with others', () => {
+  const {answerOf} = require('../lib/lookup');
+  const entry = (n) => ({shortId: `ACME-API-${n}`, link: `https://${ORG}.sentry.io/issues/ACME-API-${n}`, title: 't', level: 'error',
+    firstSeen: '2026-11-30T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', owner: {assignedTo: null}, github: {state: 'noRepo', why: 'unset'}});
+  const out = answerOf({sentry: {org: ORG, issues: []}, report: {window: {from: '2026-11-24T12:00:00Z', to: '2026-12-01T12:00:00Z'},
+    coverage: {issuesListed: 2, calls: 1, deadlineHit: false, notChecked: []}, issues: [entry(1), entry(2)]},
+  decisions: [{shortId: 'ACME-API-1', action: 'create'}, {shortId: 'ACME-API-2', action: 'create'}], pending: null, assigneesNamed: new Set()}, {projects: ['acme-api'], days: 7});
+  assert.ok(!out.summary.includes('Nobody found for'), out.summary);
+  assert.strictEqual(out.summary.split('Nobody found: ').length - 1, 2, out.summary);
 });

@@ -9,7 +9,7 @@
       "organizationSlug": "acme-example",
       "regionUrl": "https://us.sentry.io",
       "query": "is:unresolved project:acme-api lastSeen:-7d",
-      "limit": 10,
+      "limit": 11,
       "sort": "freq",
       "period": "7d"
     }
