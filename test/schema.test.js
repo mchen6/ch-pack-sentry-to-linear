@@ -26,10 +26,11 @@ test.beforeEach(() => fakes.reset());
 
 test('api.json points the action at its schemas in schema.json', () => {
   const action = api.device.serviceList['urn:ch-packs:serviceID:reportService'].actionList;
-  assert.strictEqual(action.length, 1);
-  assert.strictEqual(action[0].name, 'sentry_to_linear');
-  assert.deepStrictEqual([action[0].input.schema, action[0].output.schema, action[0].fault.schema],
-    ['/reportService/sentry_to_linear/input', '/reportService/sentry_to_linear/output', '/fault/reportService/sentry_to_linear/fault']);
+  assert.deepStrictEqual(action.map((a) => a.name), ['sentry_to_linear', 'sentry_to_linear_lookup']);
+  for (const a of action) {
+    assert.deepStrictEqual([a.input.schema, a.output.schema, a.fault.schema],
+      [`/reportService/${a.name}/input`, `/reportService/${a.name}/output`, `/fault/reportService/${a.name}/fault`]);
+  }
 });
 
 test('the input schema takes what the handler takes and refuses what it refuses', () => {

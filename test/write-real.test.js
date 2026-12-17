@@ -545,3 +545,9 @@ for (const [form, stored] of [['the link on top', (d) => d], ['the link on the l
   }
 }
 test.afterEach(() => { linearClock.now = () => T0; });
+
+test('a full name Sentry gives as the assignee never reaches what the filing tool writes or drafts (the look alone shows one)', async () => {
+  const {said, all} = await runOnAssignee('Pat Example');
+  assert.deepStrictEqual(said, []);
+  assert.ok(!all.includes('Pat Example') && !/\bPat\b/.test(all), 'no part of the name in the answer or in what Linear was sent');
+});
