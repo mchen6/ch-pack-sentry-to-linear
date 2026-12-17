@@ -184,8 +184,9 @@ test('wired, the walk hides the Sentry org and projects in the values it says an
     walkDir: path.join(bundle, 'walk-run'), cleanup: 'sudo userdel -r chwalk', mods, user: {platform: process.platform === 'win32' ? 'win32' : 'linux', user: 'chwalk', home: '/home/chwalk', userHome: '/home/chwalk'}});
   assert.strictEqual(code, 1);
   assert.ok(printed.includes(TEXTS.check.replace('{row}', 'K1').replace('{result}', 'FAIL').replace('{failures}', `no issue of ${TEXTS.hidden}`)), printed.join('\n'));
-  assert.strictEqual(masks.length, 2);
-  assert.strictEqual(masks[0]('sentryOrg: -> "org-example"'), `sentryOrg: -> "${TEXTS.hidden}"`);
+  // (one setting, the Linear team, as ch-local's README: what ch-local prints while it is set is masked too)
+  assert.strictEqual(masks.length, 1);
+  assert.strictEqual(masks[0]('in org-example: -> "EXA"'), `in ${TEXTS.hidden}: -> "EXA"`);
   assert.deepStrictEqual(printed.slice(-2), [TEXTS.cleanup.replace('{command}', 'sudo userdel -r chwalk'), TEXTS.failed]);
   assert.ok(!printed.some((t) => t.includes(KEY)));
 });
@@ -214,7 +215,7 @@ async function wiredWalk(answer, issues = SHOWN) {
     runBlock: async (block, deps) => {
       deps.seen('K1', {}, issues);
       deps.seen('K2', {writtenEarlier: [{url: 'https://linear.app/ws-example/issue/EXA-8'}]}, []);
-      return {rows: [{row: 'K1', pass: true, failures: []}, {row: 'K2', pass: true, failures: []}]};
+      return {rows: [{row: 'K0', pass: true, failures: []}, {row: 'K1', pass: true, failures: []}, {row: 'K2', pass: true, failures: []}]};
     },
   };
   const printed = [];
@@ -227,7 +228,8 @@ test('wired, the look-in-Linear line names the raised entries\' tags that the ne
   const {code, printed, asked} = await wiredWalk({secrets: ['x'], tags: ['<awsKey>', '<jwt>', '<githubToken>']});
   assert.strictEqual(code, 0, printed.join('\n'));
   assert.ok(printed.includes(TEXTS.lookInLinear.replace('{tags}', '<awsKey>, <githubToken>')), printed.join('\n'));
-  assert.deepStrictEqual(asked, [['K1', 'walk-1231', {set: 'e9', only: [5, 12], project: 'b'}]]);
+  // (the raised entries' secrets: K0's raise, the one the walk makes)
+  assert.deepStrictEqual(asked, [['K0', 'walk-1231', {set: 'e9', only: [5, 12], project: 'b'}]]);
 });
 
 test('wired, a check of the first row that is refused or names no masked kind stops the walk with its reason, and no look-in-Linear line is said', async () => {
@@ -275,4 +277,8 @@ test('the last line of a walk that failed is the same whatever failed: a refusal
     assert.notStrictEqual(await main(argv, {print, platform}), 0);
     assert.strictEqual(printed.at(-1), LAST);
   }
+});
+
+test('the running line names the walk\'s three runs, as cleared', () => {
+  assert.strictEqual(TEXTS.running, 'Raising the two test errors in Sentry, then running the pack three times: a look that writes nothing, a run that files the two errors by name, and the same run again naming none.');
 });

@@ -58,6 +58,17 @@ async function seenSince(call, {org, project, since, marker, lines = []}) {
   return a.structured.issues.filter((i) => Date.parse(i.lastSeen) >= from && ours(i.title)).length;
 }
 
+// the walk's raised errors, by short id: Sentry's search for the run's marker over the project's day (the marker is in the
+// events' message even when a title is cut), last seen in the raise's second or later; an issue whose events don't hold
+// the marker is never among them, whatever its title
+async function markedIdsSince(call, {org, project, since, marker}) {
+  const a = await call('search_issues', {organizationSlug: org, regionUrl: SENTRY_ISSUES.REGION_URL, query: `${SENTRY_ISSUES.queryOf([project], 1)} ${marker}`,
+    limit: SEEN_LIMIT, sort: 'date', period: SENTRY_ISSUES.periodOf(1)});
+  if (a.isError !== false || a.structured == null || !Array.isArray(a.structured.issues)) throw new Error('Sentry\'s search was refused or not read');
+  const from = Math.floor(Date.parse(since) / 1000) * 1000;
+  return a.structured.issues.filter((i) => Date.parse(i.lastSeen) >= from && typeof i.shortId === 'string').map((i) => i.shortId);
+}
+
 // E9: what Sentry returns for the run's issues in a project (its search for the run's marker over a day), whole
 async function markedText(call, {org, project, marker}) {
   const a = await call('search_issues', {organizationSlug: org, regionUrl: SENTRY_ISSUES.REGION_URL, query: `${SENTRY_ISSUES.queryOf([project], 1)} ${marker}`,
@@ -121,4 +132,4 @@ function unlogged(localFile, committedFile) {
   return local.split('\n').map((l) => l.trim()).filter((l) => l !== '' && !have.has(l)).length;
 }
 
-module.exports = {unlogged, appendLine, workspaceTotal, firstLines, losesMarker, seenSince, markedText, waitFor, searchHits, other, refusedCalls};
+module.exports = {unlogged, appendLine, workspaceTotal, firstLines, losesMarker, seenSince, markedIdsSince, markedText, waitFor, searchHits, other, refusedCalls};

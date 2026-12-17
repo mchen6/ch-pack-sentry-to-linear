@@ -11,6 +11,9 @@
 //   row:   {row: 'E1', runId, project, raise: {set, ...} | null, events, newIssues, creates, comments,
 //           seeds: {seed} | {cancelled, archived}, again: true (E6: the row before, run again at once, no raise),
 //           linkSet (E11), otherLink (E12)}
+//          the walk's rows also: look: true (K0: the look, its raised errors' ids read from Sentry), fileFrom (K1: the row
+//          whose look and raised ids give its file, fileOf), afterPass (K1: runs only if the row before passed),
+//          gateCreates (K0: the creates the walk's later rows make, gated before its raise)
 //   deps:  {now, team, markerOf (row -> the marker its raise puts in the titles), storeAge, record: {load, save}, reads: {windowCreates, workspace, unresolved, marked, issueState,
 //           otherTeamListing, refused, sentryText, searchHits, other}, secrets (row -> {secrets} | {refused}), raise, waitIngest, run, log, dry,
 //           seen (optional: (row name, answer, its run's issues as Linear shows them) after each row's check)}
@@ -20,14 +23,28 @@ const {ROWS} = require('./rows');
 const {WALK} = require('./walk');
 
 const CHECKS = {...ROWS, ...WALK};
-// the rows whose check reads the raw secret values and what Sentry returned
+// the rows whose check reads the raw secret values and what Sentry returned, and the rows whose raise must hold them
 const READS_SECRETS = new Set(['E9', 'K1']);
+const RAISES_SECRETS = new Set(['E9', 'K0']);
 const {noteCreates, useSet, lastCreateAt} = require('./record');
 
 const eventsOf = (row) => (row.events != null ? row.events : row.newIssues);
 // the creates a run made or may have made: written, its outcome not known, or put by Linear in another team
-const createsOf = (a) => [...a.written.filter((w) => w.kind === 'create'), ...a.mayHaveBeenMade.filter((m) => m.kind === 'create'),
-  ...a.failed.filter((f) => f.kind === 'create' && f.why === 'team')];
+// (a look's answer has none of these lists: it creates nothing)
+const listOf = (a, k) => (Array.isArray(a[k]) ? a[k] : []);
+const createsOf = (a) => [...listOf(a, 'written').filter((w) => w.kind === 'create'), ...listOf(a, 'mayHaveBeenMade').filter((m) => m.kind === 'create'),
+  ...listOf(a, 'failed').filter((f) => f.kind === 'create' && f.why === 'team')];
+
+// K1's file: the ids the look said not filed that Sentry lists as the run's raised errors, and only when they are exactly
+// the number raised: an issue the walk didn't raise is never named. -> {file} | {why}
+function fileOf(look, raisedIds, want) {
+  if (look == null || !Array.isArray(look.issues)) return {why: 'there is no look to take the ids from'};
+  const raised = Array.isArray(raisedIds) ? raisedIds : [];
+  if (raised.length !== want) return {why: `Sentry lists ${raised.length} of the ${want} errors raised`};
+  const file = look.issues.filter((i) => i != null && i.filed != null && i.filed.answer === 'no' && raised.includes(i.shortId)).map((i) => i.shortId);
+  if (file.length !== want) return {why: `the look lists ${file.length} of the ${want} errors raised as not filed`};
+  return {file};
+}
 const KINDS = ['written', 'writtenEarlier', 'failed', 'drafted', 'mayHaveBeenMade'];
 const countsOf = (a) => Object.fromEntries(KINDS.map((k) => [k, Array.isArray(a[k]) ? a[k].length : 0]));
 
@@ -79,11 +96,12 @@ async function rowGates(given, deps, record, offset) {
 
 async function rowChecks(row, deps, record, inWindow) {
   if (row.raise != null && !(eventsOf(row) >= 1)) return 'the row raises but names no event';
-  if (READS_SECRETS.has(row.row)) {
+  if (RAISES_SECRETS.has(row.row)) {
     const s = deps.secrets(row);
     if (s.refused != null) return s.refused;
   }
-  const c = G.creates({inWindow, planned: row.creates});
+  // (K0 gates the creates of the walk's later rows, which run with no gate of their own, before anything is raised)
+  const c = G.creates({inWindow, planned: row.creates + (row.gateCreates || 0)});
   if (c != null) return c;
   const unresolved = await deps.reads.unresolved(row.project);
   const r = G.readCap({unresolved: unresolved + row.newIssues});
@@ -122,7 +140,9 @@ async function runRow(row, deps, record, prev) {
   };
   let k = null;
   // (whether a title this row raised can lose the marker: only then does its answer tell which issues are its own)
-  let lost = false;
+  // (an again row's run is on the row before's raise: its lost, carried in by runBlock)
+  let lost = row.lost === true;
+  let raisedIds = null;
   if (!row.again) {
     k = await deps.reads.windowCreates();
     if (row.linkSet != null) { useSet(record, row.linkSet, row.runId, new Date(deps.now()).toISOString()); deps.record.save(record); }
@@ -131,6 +151,7 @@ async function runRow(row, deps, record, prev) {
       const sent = await deps.raise(row);
       await deps.waitIngest(row, sent);
       lost = sent.lost === true;
+      if (row.look) raisedIds = await deps.reads.raisedIds(row, sent);
     }
   }
   const before = await state(row, deps);
@@ -143,7 +164,7 @@ async function runRow(row, deps, record, prev) {
   }
   const after = await state(row, deps, lost ? made.map((m) => m.identifier).filter((id) => typeof id === 'string') : []);
   const ctx = {answer, team: deps.team, seedId: (row.seeds || {}).seed, seeds: row.seeds, before, after, first: prev, k, raised: row.newIssues,
-    otherLink: row.otherLink, otherTeamIds: row.otherTeamIds};
+    otherLink: row.otherLink, otherTeamIds: row.otherTeamIds, raisedIds, file: row.file};
   if (READS_SECRETS.has(row.row)) {
     ctx.secrets = deps.secrets(row).secrets;
     ctx.sentryText = await deps.reads.sentryText(row);
@@ -152,7 +173,7 @@ async function runRow(row, deps, record, prev) {
   if (row.linkSet != null) ctx.refused = await deps.reads.refused(row);
   const failures = CHECKS[row.row].check(ctx);
   deps.log({target: 'count', count: 0, runId: row.runId, whatFor: `after ${row.row}`, total: await total()});
-  return {result: {row: row.row, pass: failures.length === 0, failures, counts: countsOf(answer)}, answer, issues: after.marked};
+  return {result: {row: row.row, pass: failures.length === 0, failures, counts: countsOf(answer)}, answer, issues: after.marked, raisedIds, lost};
 }
 
 async function runBlock(block, deps) {
@@ -174,15 +195,29 @@ async function runBlock(block, deps) {
     return {rows, planned};
   }
   let prev = null;
+  let prevRaised = null;
+  let prevLost = false;
   for (const given of block.rows) {
     try {
-      const g = await rowGates(given, deps, record, 0);
+      // (K1 files only after a passing K0, and only the errors K0 raised: else the walk ends before any filing call)
+      if (given.afterPass && !(rows.length > 0 && rows[rows.length - 1].pass)) {
+        return {rows, stopped: `${given.row}: not run: ${rows.length > 0 ? rows[rows.length - 1].row : 'no row before it'} failed`};
+      }
+      let ready = given;
+      if (given.fileFrom != null) {
+        const f = fileOf(prev, prevRaised, given.newIssues);
+        if (f.why != null) return {rows, stopped: `${given.row}: not run: ${f.why}`};
+        ready = {...given, file: f.file, lost: prevLost};
+      }
+      const g = await rowGates(ready, deps, record, 0);
       if (g.why != null) return {rows, refused: `${given.row}: ${g.why}`};
-      const {result, answer, issues} = await runRow(g.row, deps, record, prev);
+      const {result, answer, issues, raisedIds, lost} = await runRow(g.row, deps, record, prev);
       rows.push(result);
       // (the walk takes the tags it names from its first run's issues, and the link it shows from its second run's answer)
       if (typeof deps.seen === 'function') deps.seen(g.row.row, answer, issues);
       prev = answer;
+      prevRaised = raisedIds;
+      prevLost = lost;
     } catch (e) {
       return {rows, stopped: `${given.row}: ${e.message}`};
     }
@@ -190,4 +225,4 @@ async function runBlock(block, deps) {
   return {rows};
 }
 
-module.exports = {runBlock};
+module.exports = {runBlock, fileOf};

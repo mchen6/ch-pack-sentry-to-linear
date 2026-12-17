@@ -1,6 +1,6 @@
 'use strict';
-// The walk's ch-local, as a user has it: installed by npx at the release candidate with pack 1, pack 2 added by
-// install --pack, each key stored by its credentials add (the key piped on standard input, read from its file, never
+// The walk's ch-local, as a user has it: installed by npx at the release candidate with the Sentry to Linear pack (ch-local's
+// README, by hand), each key stored by its credentials add (the key piped on standard input, read from its file, never
 // printed), each setting set by its settings set at the user's own terminal (its question answered there), and the
 // server started as a client starts it (start --stdio: a runtime of its own, which exits when its standard input
 // closes). The home is the user's own default, or COUNTINGHOUSE_HOME when --home names one.
@@ -11,7 +11,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const childProcess = require('node:child_process');
 
-const PACK1 = 'ci-failure-triage';
 const PACK2 = 'sentry-to-linear';
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
 const STEP_TIMEOUT_MS = 2 * 60 * 1000;
@@ -52,10 +51,9 @@ function chLocal({home = null, env = process.env, platform = process.platform, h
   const cl = {
     home: where,
     async install(rc) {
-      const a = spawnSync(npx, ['--yes', `@countinghouse/ch-local@${rc}`, 'install', '--pack', PACK1], {...quiet, timeout: INSTALL_TIMEOUT_MS, shell: platform === 'win32'});
-      if (a.status !== 0) return {ok: false, why: exitWhy(`installing ch-local ${rc} with ${PACK1}`, a)};
-      const b = spawnSync(node, [launcher, 'install', '--pack', PACK2], {...quiet, timeout: INSTALL_TIMEOUT_MS});
-      if (b.status !== 0) return {ok: false, why: exitWhy(`adding ${PACK2}`, b)};
+      // (ch-local's README, by hand: npx at the release candidate with the Sentry to Linear pack, and nothing else)
+      const a = spawnSync(npx, ['--yes', `@countinghouse/ch-local@${rc}`, 'install', '--pack', PACK2], {...quiet, timeout: INSTALL_TIMEOUT_MS, shell: platform === 'win32'});
+      if (a.status !== 0) return {ok: false, why: exitWhy(`installing ch-local ${rc} with ${PACK2}`, a)};
       return {ok: true};
     },
     async addCredential(module, keyFile) {
@@ -96,4 +94,4 @@ function chLocal({home = null, env = process.env, platform = process.platform, h
   return cl;
 }
 
-module.exports = {chLocal, homeOf, declaredOrigin, PACK1, PACK2};
+module.exports = {chLocal, homeOf, declaredOrigin, PACK2};

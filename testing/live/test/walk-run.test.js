@@ -25,7 +25,7 @@ function fakes(over = {}) {
       calls.push(`block ${block.rows.map((r) => r.row).join(',')}`);
       seen('K1', {}, ISSUES);
       seen('K2', {writtenEarlier: [{kind: 'create', identifier: 'EXA-7', url: null}, {kind: 'create', identifier: 'EXA-8', url: URL1}]});
-      return {rows: [{row: 'K1', pass: true, failures: []}, {row: 'K2', pass: true, failures: []}]};
+      return {rows: [{row: 'K0', pass: true, failures: []}, {row: 'K1', pass: true, failures: []}, {row: 'K2', pass: true, failures: []}]};
     },
     sendLines: () => ['| line 1 |', '| line 2 |'],
     tags: (issues) => { calls.push(['tags', issues]); return '<awsKey>, <githubToken>'; },
@@ -36,21 +36,24 @@ function fakes(over = {}) {
 const ISSUES = [{title: 'one <awsKey>', description: 'd'}, {title: 'two', description: '<githubToken>'}];
 const opts = {rc: '1.1.0', keysDir: '/home/chwalk/walk-keys', team: 'EXA', runId: 'walk-1231', cleanup: 'sudo userdel -r chwalk'};
 
-test('the walk installs, stores the two keys, sets the two settings, runs its two rows and says what to look at, in that order', async () => {
+test('the walk follows ch-local\'s README: installs, stores the two keys, sets the Linear team only, runs its three rows and says what to look at, in that order', async () => {
   const f = fakes();
   assert.strictEqual(await runWalk(opts, f.io), 0);
+  // (no sentryOrg: the README sets it only for a key that sees more than one organization, and the walk's sees one)
   assert.deepStrictEqual(f.calls, ['wire', 'install 1.1.0', 'credential ch-access-sentry', 'credential ch-access-linear',
-    'setting ch-access-sentry.sentryOrg=org-example', 'setting ch-access-linear.linearTeam=EXA', 'block K1,K2', ['tags', ISSUES], 'close']);
-  assert.deepStrictEqual(f.slots(), ['begin', 'installing', 'credentials', 'settings', 'running', 'check', 'check',
+    'setting ch-access-linear.linearTeam=EXA', 'block K0,K1,K2', ['tags', ISSUES], 'close']);
+  assert.deepStrictEqual(f.slots(), ['begin', 'installing', 'credentials', 'settings', 'running', 'check', 'check', 'check',
     'lookInLinear', 'openLink', 'sendLines', 'cleanup', 'passed']);
   assert.deepStrictEqual(f.said.find(([s]) => s === 'openLink')[1], {url: URL1});
   assert.deepStrictEqual(f.said.find(([s]) => s === 'lookInLinear')[1], {tags: '<awsKey>, <githubToken>'});
   assert.deepStrictEqual(f.said.at(-2), ['cleanup', {command: 'sudo userdel -r chwalk'}]);
 });
 
-test('the walk\'s block is the two rows of the approved set, for its run id', () => {
+test('the walk\'s block: the approved set raised and looked at, the two errors filed by name after a passing look, and the run again with no file', () => {
+  const raise = {set: 'e9', only: [5, 12], project: 'b'};
   assert.deepStrictEqual(walkBlock('walk-1231'), {id: 'walk-walk-1231', walk: true, rows: [
-    {row: 'K1', runId: 'walk-1231', project: 'b', raise: {set: 'e9', only: [5, 12], project: 'b'}, newIssues: 2, creates: 2, comments: 0},
+    {row: 'K0', runId: 'walk-1231', project: 'b', raise, look: true, newIssues: 2, creates: 0, gateCreates: 2, comments: 0},
+    {row: 'K1', again: true, runId: 'walk-1231', project: 'b', raise, fileFrom: 'K0', afterPass: true, newIssues: 2, creates: 2, comments: 0},
     {row: 'K2', again: true, runId: 'walk-1231', project: 'b', newIssues: 0, creates: 0, comments: 0}]});
 });
 
@@ -108,7 +111,7 @@ test('a refused block names why, says the clean-up and ends with the failure; a 
 });
 
 test('with no earlier write to open, the walk says no link and fails', async () => {
-  const f = fakes({block: async () => ({rows: [{row: 'K1', pass: true, failures: []}, {row: 'K2', pass: true, failures: []}]})});
+  const f = fakes({block: async () => ({rows: [{row: 'K0', pass: true, failures: []}, {row: 'K1', pass: true, failures: []}, {row: 'K2', pass: true, failures: []}]})});
   assert.strictEqual(await runWalk(opts, f.io), 1);
   assert.ok(f.slots().includes('noLink'));
   assert.ok(!f.slots().includes('openLink'));
@@ -134,6 +137,6 @@ test('every slot the walk says is in the texts file, each filled only with the v
 test('a stop while the tags are found still says the send-log lines, before the clean-up and the failure, and names nothing to look at', async () => {
   const f = fakes({tags: () => { throw new Error('the new issues show no masked kind'); }});
   assert.strictEqual(await runWalk(opts, f.io), 1);
-  assert.deepStrictEqual(f.slots(), ['begin', 'installing', 'credentials', 'settings', 'running', 'check', 'check', 'sendLines', 'stopped', 'cleanup', 'failed']);
+  assert.deepStrictEqual(f.slots(), ['begin', 'installing', 'credentials', 'settings', 'running', 'check', 'check', 'check', 'sendLines', 'stopped', 'cleanup', 'failed']);
   assert.deepStrictEqual(f.said.find(([x]) => x === 'stopped')[1], {why: 'the new issues show no masked kind'});
 });

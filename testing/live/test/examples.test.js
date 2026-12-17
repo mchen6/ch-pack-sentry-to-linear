@@ -26,15 +26,12 @@ test('the example block\'s rows are rows the driver checks, each raise naming it
   });
 });
 
-test('the example walk block is K1 raising chosen entries, then K2 repeating its run, in a walk block', () => {
+test('the example walk block is the walk\'s own: K0 raising chosen entries and looking, K1 filing them by name after it passes, K2 the run again', () => {
   const b = read('walk.example.json');
   assert.strictEqual(b.walk, true);
-  assert.deepStrictEqual(b.rows.map((r) => r.row), ['K1', 'K2']);
   for (const r of b.rows) assert.ok(Object.hasOwn(WALK, r.row), r.row);
-  const [k1, k2] = b.rows;
-  assert.ok(Array.isArray(k1.raise.only) && k1.raise.only.length === k1.newIssues && k1.newIssues === k1.creates);
-  assert.strictEqual(k1.comments, 0);
-  assert.deepStrictEqual([k2.again, k2.runId, k2.project, k2.creates, k2.comments], [true, k1.runId, k1.project, 0, 0]);
+  const {walkBlock} = require('../walk-run');
+  assert.deepStrictEqual(b.rows, walkBlock('walk-example').rows);
 });
 
 test('the examples hold no real origin and no key-like value', () => {

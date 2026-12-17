@@ -208,3 +208,16 @@ test('a walk row\'s tags are what redact shows in each kept line that the line d
   const {deps} = await wire(s.config, {open: s.open, start: s.start, stop: s.stop, raiseFn: s.raiseFn, now: s.now, sleep: async () => {}});
   assert.deepStrictEqual(deps.secrets({row: 'K1', runId: 'walk-1231', raise: {set: 'e9', only: [5, 12], project: 'b'}}).tags, ['<token>', '<basicAuth>', '<awsKey>', '<ipv4>']);
 });
+
+test('the walk\'s look calls the look tool, and a row with a file passes it to the filing tool', async () => {
+  const s = setup();
+  const calls = [];
+  const start = async () => ({run: async (args) => { calls.push(['sentry_to_linear', args]); return {isError: false, structuredContent: {}}; },
+    call: async (name, args) => { calls.push([name, args]); return {isError: false, structuredContent: {}}; }});
+  const {deps} = await wire(s.config, {open: s.open, start, stop: s.stop, raiseFn: s.raiseFn, now: s.now, sleep: async () => {}});
+  await deps.run({row: 'K0', runId: 'r', project: 'b', look: true});
+  await deps.run({row: 'K1', runId: 'r', project: 'b', file: ['WEB-1', 'WEB-2']});
+  await deps.run({row: 'K2', runId: 'r', project: 'b'});
+  assert.deepStrictEqual(calls, [['sentry_to_linear_lookup', {projects: ['web'], window: 1}], ['sentry_to_linear', {projects: ['web'], window: 1, file: ['WEB-1', 'WEB-2']}],
+    ['sentry_to_linear', {projects: ['web'], window: 1}]]);
+});

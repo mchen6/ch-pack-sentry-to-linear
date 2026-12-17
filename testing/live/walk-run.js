@@ -1,8 +1,8 @@
 'use strict';
 // The walk's one command, run in a new user (or, on Windows, a new home folder): it checks the key files and that
-// the home is new, finds the Sentry org with the read key, installs ch-local with pack 1 and then pack 2 as a user
-// does, stores the Sentry and Linear keys from their files, sets the two settings, and runs the walk's two rows (the
-// approved set raised, the tool run twice, each run checked: walk.js). It then says what to look at in Linear, the
+// the home is new, finds the Sentry org with the read key, and follows ch-local's README for the Sentry to Linear pack:
+// installs it, stores the Sentry and Linear keys from their files, sets the Linear team, and runs the walk's three rows
+// (the approved set raised, then the look, the filing run naming the two errors, and the run again: walk.js). It then says what to look at in Linear, the
 // one earlier write's link to open, and the send-log lines to pass on. Every line it says is a named slot of
 // walk-texts.json; the clean-up, then whether the walk passed, are said last on every path, a refusal or a failure included.
 //   await runWalk({rc, keysDir, team, runId, cleanup}, io) -> exit code (0: every check passed)
@@ -55,10 +55,16 @@ const FILE_SLOT = {linear: 'fileLinear', sentry: 'fileSentry', dsn: 'fileDsn'};
 const SENTRY = 'ch-access-sentry';
 const LINEAR = 'ch-access-linear';
 
-// the walk's block: the approved set (two entries of e9, in the web project), then the same run again at once
-const walkBlock = (runId) => ({id: `walk-${runId}`, walk: true, rows: [
-  {row: 'K1', runId, project: 'b', raise: {set: 'e9', only: [5, 12], project: 'b'}, newIssues: 2, creates: 2, comments: 0},
-  {row: 'K2', again: true, runId, project: 'b', newIssues: 0, creates: 0, comments: 0}]});
+// the walk's block under (d'): the approved set (two entries of e9, in the web project) raised and looked at (K0); the
+// two errors filed by name, only after a passing look and only those two (K1: drive.js fileOf; its raise is its secrets'
+// only); then the same run again at once with no file (K2)
+const walkBlock = (runId) => {
+  const raise = {set: 'e9', only: [5, 12], project: 'b'};
+  return {id: `walk-${runId}`, walk: true, rows: [
+    {row: 'K0', runId, project: 'b', raise, look: true, newIssues: 2, creates: 0, gateCreates: 2, comments: 0},
+    {row: 'K1', again: true, runId, project: 'b', raise, fileFrom: 'K0', afterPass: true, newIssues: 2, creates: 2, comments: 0},
+    {row: 'K2', again: true, runId, project: 'b', newIssues: 0, creates: 0, comments: 0}]};
+};
 
 class Stop extends Error {}
 const must = (r) => { if (r == null || r.ok !== true) throw new Stop(r != null && r.why != null ? r.why : 'the step failed'); };
@@ -82,7 +88,8 @@ async function runWalk(opts, io) {
     must(await io.addCredential(SENTRY, 'sentry'));
     must(await io.addCredential(LINEAR, 'linear'));
     say('settings');
-    must(await io.setSetting(SENTRY, 'sentryOrg', wired.org));
+    // (ch-local's README: the Linear team; the Sentry org only for a key that sees more than one, and wire refuses a
+    // read key that doesn't see exactly one; githubRepos is optional, and left out)
     must(await io.setSetting(LINEAR, 'linearTeam', opts.team));
     say('running');
     let link = null;
@@ -97,7 +104,7 @@ async function runWalk(opts, io) {
     for (const r of result.rows) say('check', {row: r.row, result: r.pass ? 'PASS' : 'FAIL', failures: r.failures.join('; ')});
     if (result.refused != null) say('refused', {why: result.refused});
     else if (result.stopped != null) say('stopped', {why: result.stopped});
-    const whole = result.refused == null && result.stopped == null && result.rows.length === 2 && result.rows.every((r) => r.pass);
+    const whole = result.refused == null && result.stopped == null && result.rows.length === walkBlock(opts.runId).rows.length && result.rows.every((r) => r.pass);
     // (no tag to name stops the walk, once the send-log lines are said: the clean-up deletes them)
     let tags = null;
     let noTags = null;

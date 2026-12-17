@@ -1,5 +1,5 @@
 'use strict';
-// The walk's rows. K2, the second run right after the first on the same issues: no write; the first run's creates
+// The walk's rows. K2, the filing run again at once with no file: no write and no create attempted; the filing run's creates
 // listed as earlier writes with the stored, cut url; and failed holding the storeYoung line or the dup line, nothing else.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -16,19 +16,29 @@ const young = (shortId) => ({kind: 'comment', why: 'cap', cap: 'storeYoung', sho
 const dup = (shortId) => ({kind: 'create', why: 'dup', shortId, text: failedText({why: 'dup', kind: 'create'})});
 
 const first = answer({written: [made('EXA-7', 'API-1'), made('EXA-8', 'API-2')]});
-const pass = answer({writtenEarlier: [earlier('EXA-7', 'API-1'), earlier('EXA-8', 'API-2')], failed: [young('API-1')]});
+// (Linear has indexed run 1's issues: the first comment fails as the store is young, the rest are drafted without a call)
+const pass = answer({writtenEarlier: [earlier('EXA-7', 'API-1'), earlier('EXA-8', 'API-2')], failed: [young('API-1')], drafted: [{shortId: 'API-2', why: 'capped', text: 't'}]});
 
-test('K2 passes with the earlier writes cut and the storeYoung line, or the dup line', () => {
+const notNamed = (shortId) => ({shortId, why: 'notNamed', text: 't'});
+
+test('K2 passes with the earlier writes cut and the storeYoung line, or with no failed line and the two drafted as not named', () => {
   assert.deepStrictEqual(WALK.K2.check({first, answer: pass}), []);
-  assert.deepStrictEqual(WALK.K2.check({first, answer: {...pass, failed: [dup('API-1')]}}), []);
+  // (Linear's search hasn't indexed run 1's issues yet: under (d') each is a new issue not named, drafted before any call)
+  assert.deepStrictEqual(WALK.K2.check({first, answer: {...pass, failed: [], drafted: [notNamed('API-1'), notNamed('API-2')]}}), []);
+});
+
+test('K2 fails on a create anywhere: a dup line is a create attempted, which a run with no file must never make', () => {
+  const lines = (a) => WALK.K2.check({first, answer: a}).join('\n');
+  assert.match(lines({...pass, failed: [dup('API-1')]}), /the run again attempted a create/);
+  assert.match(lines({...pass, mayHaveBeenMade: [{kind: 'create', shortId: 'API-1', text: 't'}]}), /the run again attempted a create/);
+  assert.match(lines({...pass, failed: [], drafted: [notNamed('API-1')]}), /API-2 is neither drafted nor in the storeYoung line/);
 });
 
 test('K2 fails on any write, a missing or full earlier url, no failed line, or another line', () => {
   const lines = (a) => WALK.K2.check({first, answer: a}).join('\n');
-  assert.match(lines({...pass, written: [made('EXA-9', 'API-3')]}), /the second run wrote 1/);
+  assert.match(lines({...pass, written: [made('EXA-9', 'API-3')]}), /the run again wrote 1/);
   assert.match(lines({...pass, writtenEarlier: [earlier('EXA-7', 'API-1')]}), /EXA-8 is not listed as an earlier write with its stored, cut url/);
   assert.match(lines({...pass, writtenEarlier: [earlier('EXA-7', 'API-1'), {...earlier('EXA-8', 'API-2'), url: full('EXA-8')}]}), /EXA-8 is not listed as an earlier write with its stored, cut url/);
-  assert.match(lines({...pass, failed: []}), /holds neither the storeYoung line nor the dup line/);
   assert.match(lines({...pass, failed: [young('API-1'), {kind: 'comment', why: 'cap', cap: 'comments', shortId: 'API-2', text: failedText({why: 'cap', cap: 'comments'})}]}), /another failed line: comment cap comments/);
   assert.match(lines({...pass, failed: [{...young('API-1'), text: 'other words'}]}), /another failed line/);
 });
@@ -72,11 +82,11 @@ test('K1 fails on no create, a comment written, a raw value shown, or none maske
   assert.match(lines(k1({sentryText: '{}'})), /proves nothing/);
 });
 
-test('K1 fails when the first run decided a comment: an open match, or a comment in any list', () => {
+test('K1 fails when the filing run decided a comment: an open match, or a comment in any list', () => {
   const lines = (c) => WALK.K1.check(c).join('\n');
   const openIssue = {shortId: 'API-2', link: 'l', linear: {match: {id: 'EXA-3', open: true}, possibleMatch: null}};
-  assert.match(lines(k1({answer: answer({written: [made('EXA-7', 'API-1')], issues: [openIssue], failed: [young('API-2')]})})), /the first run decided a comment/);
-  assert.match(lines(k1({answer: answer({written: [made('EXA-7', 'API-1')], mayHaveBeenMade: [{shortId: 'API-2', kind: 'comment', from: 'x'}]})})), /the first run decided a comment/);
+  assert.match(lines(k1({answer: answer({written: [made('EXA-7', 'API-1')], issues: [openIssue], failed: [young('API-2')]})})), /the filing run decided a comment/);
+  assert.match(lines(k1({answer: answer({written: [made('EXA-7', 'API-1')], mayHaveBeenMade: [{shortId: 'API-2', kind: 'comment', from: 'x'}]})})), /the filing run decided a comment/);
   assert.deepStrictEqual(WALK.K1.check(k1({answer: answer({written: [made('EXA-7', 'API-1')], issues: [{...openIssue, linear: {match: {id: 'EXA-3', open: false}, possibleMatch: null}}]})})), []);
 });
 
@@ -101,7 +111,7 @@ test('K1 fails when a search of the team finds a raw value', () => {
   assert.match(WALK.K1.check(k1({after: {marked: k1().after.marked, searchHits: 2}})).join('\n'), /a search of the team for the values found 2 issues/);
 });
 
-test('K2 passes when the first run\'s url was not in Linear\'s shape and the earlier write lists it as no url', () => {
+test('K2 passes when the filing run\'s url was not in Linear\'s shape and the earlier write lists it as no url', () => {
   const odd = answer({written: [{...made('EXA-7', 'API-1'), url: null}, made('EXA-8', 'API-2')]});
   const later = {...pass, writtenEarlier: [{...earlier('EXA-7', 'API-1'), url: null}, earlier('EXA-8', 'API-2')]};
   assert.deepStrictEqual(WALK.K2.check({first: odd, answer: later}), []);
@@ -118,4 +128,31 @@ test('K2 fails when no earlier write has a link to open', () => {
 test('the walk\'s tags are the masked kinds of the lines its raised entries hold, each once, in order, and follow the entries', () => {
   assert.deepStrictEqual(raisedSecrets({entries: [{n: 5, message: 'k2=bbbb k1=aaaa'}, {n: 12, message: 'k1=aaaa'}], shapes: SH, masks, tagsOf}).tags, ['<k1>', '<k2>']);
   assert.deepStrictEqual(raisedSecrets({entries: [{n: 7, message: 'k2=bbbb'}], shapes: SH, masks, tagsOf}).tags, ['<k2>']);
+});
+
+// K0, the look before any filing: it lists exactly the errors raised, each not filed, and writes nothing
+const looked = (ids, over = {}) => ({issues: ids.map((shortId) => ({shortId, title: `x [mk]`, filed: {answer: 'no'}})), couldntTell: [], coverage: {issuesListed: ids.length, notChecked: []},
+  summary: 's', ...over});
+const k0 = (over = {}) => ({raised: 2, raisedIds: ['API-1', 'API-2'], answer: looked(['API-1', 'API-2']), before: {marked: []}, after: {marked: []}, ...over});
+
+test('K0 passes when the look lists exactly the errors raised, each not filed, and Linear holds no issue of the run', () => {
+  assert.deepStrictEqual(WALK.K0.check(k0()), []);
+});
+
+test('K0 fails on a third issue, a raised error filed or not listed, an issue it couldn\'t tell, or a Linear issue of the run', () => {
+  const lines = (over) => WALK.K0.check(k0(over)).join('\n');
+  assert.match(lines({answer: looked(['API-1', 'API-2', 'API-3'])}), /the look lists 3 issues for the 2 errors raised/);
+  assert.match(lines({answer: looked(['API-1'])}), /API-2, raised, is not in the look/);
+  const filed = looked(['API-1', 'API-2']);
+  filed.issues[1].filed = {answer: 'possibly', linear: {id: 'EXA-3'}, by: 'words'};
+  assert.match(lines({answer: filed}), /API-2 is not said not filed/);
+  assert.match(lines({answer: looked(['API-1', 'API-2'], {couldntTell: [{shortId: 'API-9', why: 'tie'}]})}), /the look couldn't tell 1/);
+  assert.match(lines({raisedIds: ['API-1']}), /Sentry lists 1 of the 2 errors raised/);
+  assert.match(lines({after: {marked: [{id: 'EXA-1'}]}}), /Linear holds 1 issue with the run's marker after the look/);
+});
+
+test('K1 creates exactly the ids it named: one more, or one fewer, fails', () => {
+  const two = answer({written: [made('EXA-7', 'API-1'), made('EXA-8', 'API-2')]});
+  assert.match(WALK.K1.check(k1({file: ['API-1'], answer: two})).join('\n'), /created API-2, which it wasn't given in file/);
+  assert.deepStrictEqual(WALK.K1.check(k1({file: ['API-1']})), []);
 });

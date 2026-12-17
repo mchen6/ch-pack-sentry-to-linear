@@ -94,6 +94,8 @@ async function wire(config, {open, start, stop, raiseFn, now, sleep}) {
         return L.refusedCalls(teamClient.call, config.linear.otherTeamFixture, {log, runId: row.runId, total: t.issues});
       },
       sentryText: (row) => L.markedText(sentry.call, {org, project: slug(row.project), marker: markerOf(row)}),
+      // (the short ids of the errors the row raised, as Sentry lists them since its raise: the walk's K1 files only these)
+      raisedIds: (row, sent) => L.markedIdsSince(sentry.call, {org, project: slug(row.project), since: sent.at, marker: markerOf(row)}),
       searchHits: (values) => L.searchHits(read.call, team, values),
       other: (link) => L.other(read.call, team, link),
     },
@@ -124,7 +126,9 @@ async function wire(config, {open, start, stop, raiseFn, now, sleep}) {
       const rt = await start({home: config.home, config: {sentryOrg: org, linearTeam: config.linear.team, settings: config.settings || {},
         credentials: {sentry: config.sentry.keyFile, linear: row.key === 'read' ? config.linear.readKeyFile : config.linear.teamKeyFile}}});
       try {
-        const r = await rt.run({projects: [slug(row.project)], window: 1});
+        // (K0's look, read-only; K1 names the issues to file; a row with no file creates nothing, under (d'))
+        const args = {projects: [slug(row.project)], window: 1, ...(Array.isArray(row.file) ? {file: row.file} : {})};
+        const r = row.look === true ? await rt.call('sentry_to_linear_lookup', args) : await rt.run(args);
         if (r == null || r.isError !== false || r.structuredContent == null) throw new Error('the tool answered an error');
         return r.structuredContent;
       } finally {
