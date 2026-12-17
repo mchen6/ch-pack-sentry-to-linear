@@ -225,7 +225,8 @@ test('who and filed are said in business\'s words (12-17)', () => {
     unreadable: 'the githubRepos setting couldn\'t be read',
     noFiles: 'the error\'s stack names no file to look up',
     unread: 'GitHub\'s history couldn\'t be read this time',
-    noHistory: 'none of the stack\'s first 3 files changed on the default branch in the year before the error was first seen'
+    // business's words (12-17): what GitHub found, which is true too of a path that isn't in the repository
+    noHistory: 'GitHub found no commit on the default branch to the files checked from its stack (at most its first 3) in the year before the error was first seen'
   };
   assert.deepStrictEqual(Object.keys(T.WHO_NOBODY).sort(), Object.keys(nobody).sort());
   for (const [why, words] of Object.entries(nobody)) {
