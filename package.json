@@ -45,7 +45,7 @@
         "type": "string",
         "maxLength": 1024,
         "title": "GitHub repository of each Sentry project",
-        "description": "For each Sentry project, the GitHub repository its code is in, and if the paths in its stack traces don't start at the repository's top, the folder they start from: acme-api=acme-example/api; web=acme-example/web:src. Separate entries with \";\". If any entry is malformed, the whole setting is unused until it is fixed, and the run says so."
+        "description": "For each Sentry project, the GitHub repository its code is in, and if the paths in its stack traces don't start at the repository's top, the folder they start from: acme-api=acme-example/api; web=acme-example/web:src. Separate entries with a semicolon. If any entry is malformed, the whole setting is unused until it is fixed, and the run says so."
       }
     }
   },
@@ -62,7 +62,7 @@
   "devDependencies": {
     "@countinghouse/ch-access-github": "github:mchen6/ch-access-github#6fcb10608c8bff13b96012d1b470a9b23a7c0429",
     "@countinghouse/ch-access-linear": "github:mchen6/ch-access-linear#c8f86f535a5c9ff985bb2444d4dba6c9b04092fb",
-    "@countinghouse/ch-access-sentry": "github:mchen6/ch-access-sentry#e0e62eb62f07f4d65687a2bb3821dbb2b3efdd58",
+    "@countinghouse/ch-access-sentry": "github:mchen6/ch-access-sentry#60bb90b581c78d6171256ba3a3199154ec632bef",
     "@countinghouse/ch-step-issue-report": "github:mchen6/ch-step-issue-report#3102859a26f02031706142c0364b864bcc0dcadb",
     "@countinghouse/ch-step-log-clean": "github:mchen6/ch-step-log-clean#d04ea8d2c3fc65c700d5bc0978ac595ea55dcabe",
     "@countinghouse/ch-step-redact": "github:mchen6/ch-step-redact#a605d236318c6d6842979fcacca8d88f7c37655c",

@@ -105,3 +105,15 @@ test('the githubRepo input\'s bound is the longest value repoAndFolder takes', (
   assert.ok(bound !== null, 'schema.json gives githubRepo a maxLength');
   assert.strictEqual(Number(bound[1]), longest.length);
 });
+
+test('the setting texts hold no character ch-local shows as "?" in module text (its shell characters and curly quotes, and controls)', () => {
+  // (ch-local lib/command-line.js UNSAFE: these are shown as "?" on purpose, so a text that needs one reads wrong)
+  const SHOWN_AS_QUESTION = /["`$\\%!^‘-‟]|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+  const settings = require('../package.json').countinghouse.settings;
+  for (const [name, s] of Object.entries(settings)) {
+    for (const field of ['title', 'description']) {
+      if (typeof s[field] === 'string') assert.ok(!SHOWN_AS_QUESTION.test(s[field]), `${name}.${field}: ${s[field]}`);
+    }
+  }
+  assert.ok(settings.githubRepos.description.includes(' Separate entries with a semicolon. '), settings.githubRepos.description);
+});

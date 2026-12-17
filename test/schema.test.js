@@ -130,3 +130,16 @@ test('the file input is said where it is read: its field, the tool\'s descriptio
   assert.ok(s.includes('2 named but not filed (each listed with its reason)'), s);
   assert.ok(s.includes(' New issues are filed only when you name them: give the short ids of the drafts to file in the file input.'), s);
 });
+
+test('the module\'s description says what both tools do in its first sentence, whole within the 300 characters an overview shows, and README says the same', () => {
+  const d = api.device.modelDescription;
+  const first = d.slice(0, d.indexOf('. ') + 1);
+  assert.ok(first.length > 0 && first.length <= 300, `${first.length}: ${first}`);
+  // (business's words pending, 12-17)
+  assert.strictEqual(first, 'Two tools for a Sentry organization\'s unresolved errors: sentry_to_linear_lookup says which are filed in Linear and who '
+    + 'could look at them, and writes nothing; sentry_to_linear comments on the issues already open in Linear, drafts the rest, and creates only the '
+    + 'ones the user names.');
+  assert.ok(!/for each, where it can/.test(d), d);
+  const readme = require('./fixtures/text-lines').linesOf(path.join(__dirname, '..', 'README.md'));
+  assert.strictEqual(readme[2], d);
+});

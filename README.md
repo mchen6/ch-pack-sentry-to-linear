@@ -1,6 +1,6 @@
 # @countinghouse/ch-pack-sentry-to-linear
 
-Scenario module of the ch-packs family: reads a Sentry organization's unresolved errors through ch-access-sentry, matches each against Linear through ch-access-linear, and writes a new issue or a comment in Linear for each, where it can, one at a time, only through ch-access-linear's write tools and within their limits. Every free-text field Sentry gives, and the name of each failed CI job GitHub gives, is cleaned by ch-step-log-clean and ch-step-redact before it is shown or written; a field that can't be cleaned safely is withheld. Anything it doesn't write is listed in the answer with the reason; a new issue or comment it held back is returned as a draft for the person to copy.
+Two tools for a Sentry organization's unresolved errors: sentry_to_linear_lookup says which are filed in Linear and who could look at them, and writes nothing; sentry_to_linear comments on the issues already open in Linear, drafts the rest, and creates only the ones the user names. It reads Sentry through ch-access-sentry and Linear through ch-access-linear, and writes only through ch-access-linear's write tools, one at a time and within their limits. Every free-text field Sentry gives, and the name of each failed CI job GitHub gives, is cleaned by ch-step-log-clean and ch-step-redact before it is shown or written; a field that can't be cleaned safely is withheld. Anything it doesn't write is listed in the answer with the reason, and a new issue or comment it doesn't write is returned as a draft.
 
 ## What it does
 

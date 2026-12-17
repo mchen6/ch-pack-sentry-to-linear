@@ -63,6 +63,7 @@ test('Sentry\'s first answer later than the run\'s time limit: the summary says 
       partsDir: path.join(__dirname, 'fixtures', 'parts'), settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}}});
     const {output} = await handler({projects: ['acme-api']}, s.ctx);
     assert.strictEqual(output.summary, 'Sentry wasn\'t searched: the run reached its time limit first. Try again later.');
+    assert.strictEqual(output.more, false, 'a search not made says nothing about the rest');
     assert.deepStrictEqual(output.coverage, {issuesListed: 0, calls: 1, deadlineHit: true, notChecked: []});
     assert.ok(!s.calls.some((c) => /search_issues|save_issue|save_comment/.test(JSON.stringify(c))), 'no search and no write');
   } finally {
