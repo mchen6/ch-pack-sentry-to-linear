@@ -99,3 +99,34 @@ test('the largest answer: ten issues, every list at its fullest, the longest ids
       url: LONG_URL, at: T0, text}))};
   checked(largest);
 });
+
+test('the file input is said where it is read: its field, the tool\'s description, the README and its limits, and the answer\'s summary', () => {
+  const props = schema.reportService.sentry_to_linear.input.properties;
+  assert.strictEqual(props.file.title, 'the issues to file, by Sentry short id');
+  assert.strictEqual(props.file.description, 'The short ids of the drafts the user chose to file, after seeing them. Only these are created. One with a possible match '
+    + 'is created saying it may be the same; one matching an open Linear issue gets its comment instead; one matching a closed one stays a draft. '
+    + 'Left out, no new issue is created.');
+  assert.strictEqual(schema.reportService.sentry_to_linear.output.properties.notFiled.title, 'named to be filed, but not filed, and why');
+  const SAID = ['Every new issue is drafted, and created only when its short id is in the file input. That input is for the issues the user names '
+    + 'after seeing the drafts: a caller gives no id the user didn\'t name.',
+  'A named issue with a possible match is created saying it may be the same. A match to a closed Linear issue stays a draft even when named. '
+    + 'The exception is a completed one Sentry has seen again since: named, it gets a new issue that names the closed one. A write stopped by a limit '
+    + 'or the run\'s time limit isn\'t made, and its draft is in the answer.',
+  'drafted (and why), and not filed (an issue named that this run didn\'t list, read or decide, and why).'];
+  const {description} = api.device.serviceList['urn:ch-packs:serviceID:reportService'].actionList[0];
+  const readme = require('./fixtures/text-lines').linesOf(path.join(__dirname, '..', 'README.md'));
+  for (const s of SAID) {
+    assert.ok(description.includes(s), s);
+    assert.ok(readme.some((l) => l.includes(s)), s);
+  }
+  for (const l of ['- An issue someone wrote in Linear without the Sentry link may not be recognised: the look then says it isn\'t filed, and the filing tool '
+    + 'drafts it as new. Check Linear before you name such a draft to be filed.',
+  '- The filing tool creates a new issue only when its short id is given in the file input. Without it, a run only adds comments and drafts the rest.']) {
+    assert.ok(readme.includes(l), l);
+  }
+  const {summaryText} = require('../lib/texts');
+  const rows = [{category: 'none', outcome: 'drafted'}];
+  const s = summaryText(rows, [], [], {notNamed: 1, notFiled: 2});
+  assert.ok(s.includes('2 named but not filed (each listed with its reason)'), s);
+  assert.ok(s.includes(' New issues are filed only when you name them: give the short ids of the drafts to file in the file input.'), s);
+});

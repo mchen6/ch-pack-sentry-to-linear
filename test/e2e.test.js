@@ -383,7 +383,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
         if (tool === 'save_comment') return A.saveCommentAnswer({id: A.uuidOf(901), body: args.body});
         throw new Error(`no ${tool} call is expected`);
       };
-      const r = await rt.run({projects: [PROJECT]});
+      const r = await rt.run({projects: [PROJECT], file: ['ACME-API-1']});
       assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
       const out = r.structuredContent;
 
@@ -452,7 +452,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
         if (tool === 'list_issues') return A.listIssuesAnswer([]);
         throw new Error(`no ${tool} call is expected`);
       };
-      const r = await rt.run({projects: [PROJECT]});
+      const r = await rt.run({projects: [PROJECT], file: ['ACME-API-3', 'ACME-API-4']});
       assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
       const out = r.structuredContent;
       // the first new issue is refused at the limit; the limit then drafts the rest of the run's new issues, untried
@@ -506,7 +506,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
         if (tool === 'list_comments') return A.listCommentsAnswer(args.issueId === A.uuidOf(1) ? [A.comment({id: A.uuidOf(901), body: firstRun.comment, createdAt: madeAt(MATCHED)})] : []);
         throw new Error(`no ${tool} call is expected`);
       };
-      const r = await rt.run({projects: [PROJECT]});
+      const r = await rt.run({projects: [PROJECT], file: ['ACME-API-1']});
       assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
       const out = r.structuredContent;
       // each comment is tried and refused by the write tool for that issue alone: the issue the first run created gets
@@ -582,7 +582,7 @@ test('a read-only Linear key: the save is refused with 403, the answer gives dra
     if (tool === 'save_issue' || tool === 'save_comment') return forbidden();
     throw new Error(`no ${tool} call is expected`);
   };
-  const r = await rt.run({projects: [PROJECT]});
+  const r = await rt.run({projects: [PROJECT], file: ['ACME-API-5']});
   assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
   const out = r.structuredContent;
   // the first write is refused for the key's scope, said once; writing stops, and the rest is drafted untried
@@ -666,7 +666,7 @@ test('a remote tool the part does not declare', {timeout: 300000}, () => own({
     if (tool === 'list_issues') return A.listIssuesAnswer([]);
     throw new Error(`no ${tool} call is expected`);
   };
-  const r = await rt.run({projects: [PROJECT]});
+  const r = await rt.run({projects: [PROJECT], file: ['ACME-API-8']});
   // the runtime refuses the undeclared tool before any request: the reads reach Linear, the write does not
   assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
   assert.deepStrictEqual(standIns.linear.calls.map((c) => c.tool), ['get_team', 'list_issues', 'list_issues', 'get_team', 'list_issues', 'list_issues']);
@@ -749,7 +749,7 @@ test('no GitHub key, with a repository set: no commit is checked, the run says s
       url: 'https://linear.app/acme-example/issue/ENG-9/sentry-acme-api-9-typeerror-boom-9'});
     throw new Error(`no ${tool} call is expected`);
   };
-  const r = await rt.run({projects: [PROJECT]});
+  const r = await rt.run({projects: [PROJECT], file: ['ACME-API-9']});
   assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
   const out = r.structuredContent;
   // the issue is written as before
@@ -793,7 +793,7 @@ test('no GitHub key allowed for its calls, with a repository set: no commit is c
       url: 'https://linear.app/acme-example/issue/ENG-10/sentry-acme-api-10-typeerror-boom-10'});
     throw new Error(`no ${tool} call is expected`);
   };
-  const r = await rt.run({projects: [PROJECT]});
+  const r = await rt.run({projects: [PROJECT], file: ['ACME-API-10']});
   assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
   const out = r.structuredContent;
   assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind, w.identifier]), [[NEW, 'create', 'ENG-10']]);
@@ -849,7 +849,7 @@ test('CI on a release\'s commit with no run listed: GitHub\'s 422 is notInRepo, 
     if (tool === 'list_commits' && args.sha === SHA[HIDDEN]) return refused(404, 'Not Found', args.sha);
     throw new Error(`no ${tool} call is expected`);
   };
-  const r = await rt.run({projects: [PROJECT]});
+  const r = await rt.run({projects: [PROJECT], file: ['ACME-API-11', 'ACME-API-12']});
   assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
   const out = r.structuredContent;
   const ciOf = (id) => out.issues.find((i) => i.shortId === id).ci;

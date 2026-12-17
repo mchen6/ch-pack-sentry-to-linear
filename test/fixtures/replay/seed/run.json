@@ -4,7 +4,11 @@
     "projects": [
       "acme-api"
     ],
-    "window": 7
+    "window": 7,
+    "file": [
+      "ACME-API-1",
+      "ACME-API-3"
+    ]
   },
   "settings": {
     "ch-access-sentry": {
