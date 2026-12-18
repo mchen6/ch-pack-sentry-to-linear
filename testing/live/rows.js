@@ -37,7 +37,8 @@ function seedChanged(ctx, n) {
 }
 
 // files: the row names its own raised errors in the run's file (drive.js), under (d'): the rows that create, and E8,
-// whose refused write is tried only for a named issue
+// whose refused write is tried only for a named issue. Under (c) such a run writes for those ids alone: an open match
+// in its window it isn't given gets no comment, and drive.js checks that for every row given file
 const ROWS = {
   E1: {
     files: true,

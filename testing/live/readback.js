@@ -7,6 +7,7 @@ const {WINDOW_MS, READ_CAP} = require('./gates');
 
 const SENTRY_ISSUES = require(path.join(path.dirname(require.resolve('@countinghouse/ch-access-sentry/package.json', {paths: [path.join(__dirname, '..', '..')]})), 'lib', 'issues.js'));
 const {matchOf} = require('../../lib/match');
+const {isMarked} = require('./rows');
 const LIMIT = 250;
 
 const bodyWith = (a, key) => (a.json || []).find((j) => j != null && typeof j === 'object' && Object.hasOwn(j, key));
@@ -98,25 +99,45 @@ async function unresolved(call, {org, project, days = 1}) {
 // the walk's pre-check: each unresolved issue of the project's window, its link searched in the team and decided by
 // the pack's own match, as the run decides it -> {issues, open (a comment the run would decide), undecided (a list
 // not read to its end, a cut text that can't be read whole, or a match that can't be decided)}
-async function openMatches(sentryCall, linearCall, {org, project, team, days = 1}) {
+// each issue of the project's day, as the pack's own search lists them (the first `take` only, when given), with the
+// pack's own match on Linear's search by its link -> [{shortId, kind, match}]
+async function dayMatches(sentryCall, linearCall, {org, project, team, days = 1}, take = Infinity) {
   const a = await sentryCall('search_issues', {organizationSlug: org, regionUrl: SENTRY_ISSUES.REGION_URL,
     query: SENTRY_ISSUES.queryOf([project], days), limit: READ_CAP + 1, sort: 'freq', period: SENTRY_ISSUES.periodOf(days)});
   if (a.isError !== false || a.structured == null || !Array.isArray(a.structured.issues)) throw new Error('Sentry\'s search was refused or not read');
-  const out = {issues: a.structured.issues.length, open: 0, undecided: 0};
   const whole = wholeTexts(linearCall);
-  for (const i of a.structured.issues) {
+  const out = [];
+  for (const i of a.structured.issues.slice(0, take)) {
     const link = SENTRY_ISSUES.linkOf(org, i.shortId);
     const r = await linearCall('list_issues', {team, query: quoted(link), includeArchived: true, limit: LIMIT});
     const body = r.isError === false ? bodyWith(r, 'issues') : null;
-    let kind;
+    let m;
     try {
       const list = body != null && Array.isArray(body.issues) ? {complete: body.hasNextPage === false, items: await whole(body.issues)} : {complete: false};
-      kind = matchOf(list, {link, team, lastSeen: i.lastSeen}).kind;
-    } catch { kind = 'unread'; }
-    if (kind === 'open') out.open++;
-    else if (kind === 'unread' || kind === 'unclear') out.undecided++;
+      m = matchOf(list, {link, team, lastSeen: i.lastSeen});
+    } catch { m = {kind: 'unread'}; }
+    out.push({shortId: i.shortId, kind: m.kind, match: m.match || null});
   }
   return out;
+}
+
+async function openMatches(sentryCall, linearCall, opts) {
+  const day = await dayMatches(sentryCall, linearCall, opts);
+  return {issues: day.length, open: day.filter((d) => d.kind === 'open').length, undecided: day.filter((d) => d.kind === 'unread' || d.kind === 'unclear').length};
+}
+
+// a row given file, before and after its run: of the issues a run reads (the READ_CAP most frequent), those with an open
+// Linear match, and that match's identifier and uuid (the identifier is null when the match can't read it)
+async function openHolders(sentryCall, linearCall, opts) {
+  return (await dayMatches(sentryCall, linearCall, opts, READ_CAP)).filter((d) => d.kind === 'open').map((d) => ({shortId: d.shortId, id: d.match.id, uuid: d.match.uuid}));
+}
+
+// how many of a Linear issue's comments, from its one page of them, are the pack's for one Sentry issue: their first
+// line is the marker, and they hold that issue's link (the pack's comment ends with it)
+async function markedComments(call, id, shortId) {
+  const link = new RegExp(`/issues/${String(shortId).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?![A-Za-z0-9_-])`);
+  return onePage(await call('list_comments', {issueId: id, limit: LIMIT}), 'comments', `${id}'s comments`)
+    .filter((c) => isMarked(c) && link.test(c.body)).length;
 }
 
 // a seed's state, for a row's before and after: its title, description and statusType as get_issue gives them (the
@@ -129,4 +150,4 @@ async function issueState(call, id) {
   return {title: i.title, description: i.description, statusType: i.statusType, comments: comments.map((c) => ({body: c.body}))};
 }
 
-module.exports = {isCut, quoted, wholeTexts, teamId, windowCreates, marked, listing, unresolved, openMatches, issueState};
+module.exports = {isCut, quoted, wholeTexts, teamId, windowCreates, marked, listing, unresolved, openMatches, openHolders, markedComments, issueState};

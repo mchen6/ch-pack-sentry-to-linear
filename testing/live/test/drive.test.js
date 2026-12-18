@@ -27,6 +27,9 @@ function world(over = {}) {
       unresolved: async () => w.unresolved,
       marked: async () => w.marked,
       issueState: async () => w.seed,
+      // (a row given file: the day's open holders, none by default, and a Linear issue's comment count)
+      openHolders: async () => [],
+      markedComments: async () => 0,
       // (Sentry's ids for the row's marker since its raise: as many as it raised, by default)
       raisedIds: async (row) => Array.from({length: row.newIssues}, (_, i) => `WEB-${i + 1}`),
     },
@@ -39,6 +42,8 @@ function world(over = {}) {
       return a;
     },
     log: (line) => events.push(`log ${line.target} ${line.count} ${line.whatFor} ${line.total}`),
+    // (no wait: each sleep is recorded)
+    sleep: async (ms) => { w.slept = [...(w.slept || []), ms]; },
   };
   return {w, deps, events};
 }
@@ -274,6 +279,16 @@ test('the walk: K0 raises and looks, K1 files exactly the two raised errors, K2 
   assert.deepStrictEqual(events.filter((e) => e.startsWith('raise')), ['raise K0'], 'only K0 raises');
 });
 
+test('K1, given file: a create it tried for an id not named fails, whether refused or not known to have finished', async () => {
+  for (const [k, x] of [['failed', {kind: 'create', shortId: 'WEB-9', why: 'scope'}], ['mayHaveBeenMade', {kind: 'create', shortId: 'WEB-9', from: 'this'}]]) {
+    const {deps, w} = walkWorld(['WEB-1', 'WEB-2']);
+    w.answers[1][k].push(x);
+    const out = await runBlock({id: 'w', walk: true, rows: [K0, K1, K2]}, deps);
+    const k1 = out.rows.find((r) => r.row === 'K1');
+    assert.ok(k1.failures.includes('the run tried a create for WEB-9, which it wasn\'t given in file'), `${k}: ${JSON.stringify(k1.failures)}`);
+  }
+});
+
 test('a look listing a third not-filed issue: K0 fails and the walk ends with no filing call', async () => {
   const {deps, filed} = walkWorld(['WEB-1', 'WEB-2', 'WEB-3']);
   const out = await runBlock({id: 'w', walk: true, rows: [K0, K1, K2]}, deps);
@@ -419,6 +434,184 @@ test('a create row\'s check counts only its own run\'s creates: an earlier run\'
   const f = fileWorld({'e1-1226': ['WEB-1']}, [a]);
   const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
   assert.ok(!out.rows[0].failures.some((l) => l.includes('WEB-5')), JSON.stringify(out.rows[0].failures));
+});
+
+// (Matt's (c), 12-17: a run given file writes only for the ids named there, comments included; an open match not
+// named is drafted commentNotNamed, with no call)
+const openOn = (s, on) => ({shortId: s, link: 'l', linear: {match: {id: on, open: true}, possibleMatch: null}});
+const commentOn = (shortId, identifier) => ({kind: 'comment', shortId, identifier, linearId: `u-${identifier}`, teamId: TEAM, url: `https://linear.app/acme-example/issue/${identifier}`});
+// (the lines of the file input's checks; E1's own check isn't what these rows test)
+const fileLine = (l) => /given in file|commentNotNamed/.test(l);
+const withOpen = (over) => {
+  const a = made1('WEB-1', 'EXA-9');
+  a.issues.push(openOn('WEB-7', 'EXA-2'));
+  return Object.assign(a, over);
+};
+
+test('a row given file fails when its run wrote a comment for an id it wasn\'t given', async () => {
+  const a = withOpen({});
+  a.written.push(commentOn('WEB-7', 'EXA-2'));
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [a]);
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+  assert.ok(out.rows[0].failures.includes('the run wrote a comment for WEB-7, which it wasn\'t given in file'), JSON.stringify(out.rows[0].failures));
+});
+
+test('a row given file fails when its run tried a comment for an id it wasn\'t given: failed, or may have been made', async () => {
+  for (const k of ['failed', 'mayHaveBeenMade']) {
+    const a = withOpen({});
+    a[k].push({kind: 'comment', shortId: 'WEB-7', why: 'cap', cap: 'oneADay'});
+    const f = fileWorld({'e1-1226': ['WEB-1']}, [a]);
+    const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+    assert.ok(out.rows[0].failures.includes('the run tried a comment for WEB-7, which it wasn\'t given in file'), `${k}: ${JSON.stringify(out.rows[0].failures)}`);
+  }
+});
+
+test('a row given file: an open match it wasn\'t given is drafted commentNotNamed, else the row fails', async () => {
+  const none = fileWorld({'e1-1226': ['WEB-1']}, [withOpen({})]);
+  const failed = (await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, none.deps)).rows[0];
+  assert.ok(failed.failures.includes('WEB-7, an open match the run wasn\'t given in file, has no commentNotNamed draft'), JSON.stringify(failed.failures));
+  const drafted = fileWorld({'e1-1226': ['WEB-1']}, [withOpen({drafted: [{shortId: 'WEB-7', why: 'commentNotNamed', text: 't'}]})]);
+  const passed = (await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, drafted.deps)).rows[0];
+  assert.ok(!passed.failures.some(fileLine), JSON.stringify(passed.failures));
+});
+
+test('a row given file: an open match held by an earlier run\'s open intent needs no draft', async () => {
+  const a = withOpen({mayHaveBeenMade: [{shortId: 'WEB-7', kind: 'comment', from: 'earlier'}]});
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [a]);
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+  assert.ok(!out.rows[0].failures.some(fileLine), JSON.stringify(out.rows[0].failures));
+});
+
+test('a row given file fails when its run tried a create for an id it wasn\'t given that the create line doesn\'t count: refused by Linear', async () => {
+  const a = made1('WEB-1', 'EXA-9');
+  a.failed.push({kind: 'create', shortId: 'WEB-9', why: 'scope'});
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [a]);
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+  assert.ok(out.rows[0].failures.includes('the run tried a create for WEB-9, which it wasn\'t given in file'), JSON.stringify(out.rows[0].failures));
+  // (a create the create line counts is said once, by it)
+  const b = made1('WEB-1', 'EXA-9');
+  b.mayHaveBeenMade.push({kind: 'create', shortId: 'WEB-9', from: 'this'});
+  const g = fileWorld({'e1-1226': ['WEB-1']}, [b]);
+  const said = (await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, g.deps)).rows[0].failures.filter((l) => l.includes('WEB-9'));
+  assert.deepStrictEqual(said, ['the run created WEB-9, which it wasn\'t given in file']);
+});
+
+// (a stand-in Linear the run wrote to: each open holder's marked comments naming its short id, counted before the run
+// and twice after it; an after count given as a list is the settled count then the recount; a count given as an Error is
+// refused)
+function watched(f, holders, after, before = {}) {
+  const reads = [];
+  let ran = false;
+  const seen = {};
+  const run = f.deps.run;
+  f.deps.run = async (row) => { const a = await run(row); ran = true; return a; };
+  f.deps.reads.openHolders = async (project) => { reads.push(['openHolders', project]); return holders; };
+  f.deps.reads.markedComments = async (id, shortId) => {
+    reads.push([ran ? 'after' : 'before', id, shortId]);
+    let n = ran ? after[shortId] : before[shortId];
+    if (Array.isArray(n)) { seen[shortId] = (seen[shortId] || 0) + 1; n = n[seen[shortId] - 1]; }
+    if (n instanceof Error) throw n;
+    return n || 0;
+  };
+  return reads;
+}
+
+test('a row given file fails when Linear has a new comment on an open match it wasn\'t given, though its answer leaves the write out', async () => {
+  const a = withOpen({drafted: [{shortId: 'WEB-7', why: 'commentNotNamed', text: 't'}]});
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [a]);
+  const reads = watched(f, [{shortId: 'WEB-1', id: 'EXA-9', uuid: 'u-9'}, {shortId: 'WEB-7', id: 'EXA-2', uuid: 'u-2'}], {'WEB-7': 1});
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+  assert.ok(out.rows[0].failures.includes('WEB-7, an open match the run wasn\'t given in file, has a new comment in Linear'), JSON.stringify(out.rows[0].failures));
+  // (the named one isn't watched: its comment is the run's to write)
+  assert.deepStrictEqual(reads, [['openHolders', 'web'], ['before', 'u-2', 'WEB-7'], ['after', 'u-2', 'WEB-7'], ['after', 'u-2', 'WEB-7']]);
+});
+
+test('a row given file: an unnamed open match whose comments Linear shows unchanged adds no line; a row without file reads none', async () => {
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [withOpen({drafted: [{shortId: 'WEB-7', why: 'commentNotNamed', text: 't'}]})]);
+  watched(f, [{shortId: 'WEB-7', id: 'EXA-2', uuid: 'u-2'}], {});
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+  assert.ok(!out.rows[0].failures.some(fileLine), JSON.stringify(out.rows[0].failures));
+  const E2 = {row: 'E2', runId: 'e2-1226', project: 'b', raise: {set: 'labelled', only: [2]}, events: 1, newIssues: 0, creates: 0, comments: 1, seeds: {seed: 'EXA-2'}};
+  const g = fileWorld({}, [empty({issues: [openOn('WEB-7', 'EXA-2')], written: [commentOn('WEB-7', 'EXA-2')]})]);
+  const none = watched(g, [{shortId: 'WEB-7', id: 'EXA-2', uuid: 'u-2'}], {'WEB-7': 1});
+  await runBlock({id: 'b', expectedInWindow: 0, rows: [E2]}, g.deps);
+  assert.deepStrictEqual(none, []);
+});
+
+test('a row given file: an unnamed open match sharing its Linear issue with a named one is counted by its own short id, so the named one\'s comment isn\'t blamed, and its own is', async () => {
+  const holders = [{shortId: 'WEB-1', id: 'EXA-2', uuid: 'u-2'}, {shortId: 'WEB-7', id: 'EXA-2', uuid: 'u-2'}];
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [withOpen({drafted: [{shortId: 'WEB-7', why: 'commentNotNamed', text: 't'}]})]);
+  const reads = watched(f, holders, {'WEB-1': 1});
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+  assert.ok(!out.rows[0].failures.some(fileLine), JSON.stringify(out.rows[0].failures));
+  assert.deepStrictEqual(reads.filter((r) => r[0] === 'before'), [['before', 'u-2', 'WEB-7']]);
+  const g = fileWorld({'e1-1226': ['WEB-1']}, [withOpen({drafted: [{shortId: 'WEB-7', why: 'commentNotNamed', text: 't'}]})]);
+  watched(g, holders, {'WEB-7': 1});
+  const blamed = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, g.deps);
+  assert.ok(blamed.rows[0].failures.includes('WEB-7, an open match the run wasn\'t given in file, has a new comment in Linear'), JSON.stringify(blamed.rows[0].failures));
+});
+
+test('a row given file: the after count is taken once settled and again a little later, and either above the before count fails', async () => {
+  const {SETTLE_MS, RECHECK_MS} = require('../drive');
+  for (const after of [[1, 1], [0, 1], [1, 0]]) {
+    const f = fileWorld({'e1-1226': ['WEB-1']}, [withOpen({drafted: [{shortId: 'WEB-7', why: 'commentNotNamed', text: 't'}]})]);
+    watched(f, [{shortId: 'WEB-7', id: 'EXA-2', uuid: 'u-2'}], {'WEB-7': after});
+    const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+    assert.ok(out.rows[0].failures.includes('WEB-7, an open match the run wasn\'t given in file, has a new comment in Linear'), `${after}: ${JSON.stringify(out.rows[0].failures)}`);
+    assert.deepStrictEqual(f.w.slept, [SETTLE_MS, RECHECK_MS]);
+  }
+  assert.ok(SETTLE_MS > 0 && RECHECK_MS > 0 && SETTLE_MS + RECHECK_MS <= 10000);
+  // (no open match not named: no wait)
+  const g = fileWorld({'e1-1226': ['WEB-1']}, [made1('WEB-1', 'EXA-9')]);
+  await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, g.deps);
+  assert.strictEqual(g.w.slept, undefined);
+});
+
+test('a row given file: a count below the before count is its own failure, failing closed', async () => {
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [withOpen({drafted: [{shortId: 'WEB-7', why: 'commentNotNamed', text: 't'}]})]);
+  watched(f, [{shortId: 'WEB-7', id: 'EXA-2', uuid: 'u-2'}], {'WEB-7': [0, 0]}, {'WEB-7': 1});
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+  assert.ok(out.rows[0].failures.includes('WEB-7, an open match the run wasn\'t given in file: its comments in Linear went down during the run'), JSON.stringify(out.rows[0].failures));
+  assert.ok(!out.rows[0].failures.some((l) => l.includes('has a new comment')), JSON.stringify(out.rows[0].failures));
+});
+
+test('a row given file: an open holder known by its uuid alone is counted by it', async () => {
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [withOpen({drafted: [{shortId: 'WEB-7', why: 'commentNotNamed', text: 't'}]})]);
+  const reads = watched(f, [{shortId: 'WEB-7', id: null, uuid: 'u-2'}], {'WEB-7': 1});
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+  assert.ok(out.rows[0].failures.includes('WEB-7, an open match the run wasn\'t given in file, has a new comment in Linear'), JSON.stringify(out.rows[0].failures));
+  assert.deepStrictEqual(reads.slice(1), [['before', 'u-2', 'WEB-7'], ['after', 'u-2', 'WEB-7'], ['after', 'u-2', 'WEB-7']]);
+});
+
+test('a row given file: a count Linear refuses, before the run or after it, is a failure line, and the row keeps its other failures', async () => {
+  for (const [before, after] of [[{'WEB-7': new Error('refused')}, {}], [{}, {'WEB-7': [new Error('refused'), 0]}], [{}, {'WEB-7': [0, new Error('refused')]}]]) {
+    const a = withOpen({});
+    a.written.push(commentOn('WEB-7', 'EXA-2'));
+    const f = fileWorld({'e1-1226': ['WEB-1']}, [a]);
+    watched(f, [{shortId: 'WEB-7', id: 'EXA-2', uuid: 'u-2'}], after, before);
+    const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+    assert.strictEqual(out.stopped, undefined);
+    assert.ok(out.rows[0].failures.includes('WEB-7, an open match the run wasn\'t given in file: its comments in Linear couldn\'t be counted'), JSON.stringify(out.rows[0].failures));
+    assert.ok(out.rows[0].failures.includes('the run wrote a comment for WEB-7, which it wasn\'t given in file'), JSON.stringify(out.rows[0].failures));
+  }
+});
+
+test('a row given file: an open match whose comment an earlier run may have made isn\'t blamed on this run when it lands meanwhile', async () => {
+  const a = withOpen({mayHaveBeenMade: [{shortId: 'WEB-7', kind: 'comment', from: 'earlier'}]});
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [a]);
+  watched(f, [{shortId: 'WEB-7', id: 'EXA-2', uuid: 'u-2'}], {'WEB-7': 1});
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+  assert.ok(!out.rows[0].failures.some(fileLine), JSON.stringify(out.rows[0].failures));
+});
+
+test('a row run without file still comments on every open match: E2\'s comment is no failure', async () => {
+  const E2 = {row: 'E2', runId: 'e2-1226', project: 'b', raise: {set: 'labelled', only: [2]}, events: 1, newIssues: 0, creates: 0, comments: 1, seeds: {seed: 'EXA-2'}};
+  const a = empty({issues: [openOn('WEB-7', 'EXA-2')], written: [commentOn('WEB-7', 'EXA-2')]});
+  const f = fileWorld({}, [a], {seed: {title: 't', description: 'd', statusType: 'backlog', comments: []}});
+  f.deps.reads.issueState = (() => { let n = 0; return async () => ({title: 't', description: 'd', statusType: 'backlog', comments: n++ === 0 ? [] : [{body: 'Added by countinghouse from Sentry\nx'}]}); })();
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E2]}, f.deps);
+  assert.deepStrictEqual(f.filed, [['E2', undefined]]);
+  assert.ok(!out.rows[0].failures.some(fileLine), JSON.stringify(out.rows[0].failures));
 });
 
 test('a create row fails when the run didn\'t read an id it was given', async () => {
