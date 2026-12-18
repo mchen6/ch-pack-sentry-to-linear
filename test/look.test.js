@@ -221,7 +221,7 @@ test('who and filed are said in business\'s words (12-17)', () => {
   assert.deepStrictEqual(T.whoText({sentryAssignee: null, assigneeWithheld: true, commits: [], nobody: 'off'}), ['Sentry\'s assignee for it can\'t be shown here, or couldn\'t be read.']);
   const nobody = {
     off: 'no GitHub token is set up, so no commit was looked up',
-    notAllowed: 'no GitHub key is allowed for these calls',
+    notAllowed: 'GitHub couldn\'t be used for this run\'s calls (no GitHub key is set up for them here, or the one set up is for something else), and no commit was looked up',
     unreadable: 'the githubRepos setting couldn\'t be read',
     noFiles: 'the error\'s stack names no file to look up',
     unread: 'GitHub\'s history couldn\'t be read this time',
@@ -232,6 +232,10 @@ test('who and filed are said in business\'s words (12-17)', () => {
   for (const [why, words] of Object.entries(nobody)) {
     assert.deepStrictEqual(T.whoText({sentryAssignee: null, commits: [], nobody: why}), [`Nobody found: ${words}.`], why);
   }
+  // (said once for several issues: the same words, true on any server -- no key set up here, or one for something else --
+  // and of each issue of the run, a call made for it or not)
+  assert.strictEqual(T.nobodyOnceText(['ACME-API-1', 'ACME-API-2'], T.nobodyReason('notAllowed')),
+    'Nobody found for ACME-API-1 and ACME-API-2: GitHub couldn\'t be used for this run\'s calls (no GitHub key is set up for them here, or the one set up is for something else), and no commit was looked up.');
   // (business's words pending, 12-17: the setting and the project named, never a guess about the key)
   assert.deepStrictEqual(T.whoText({sentryAssignee: null, commits: [], nobody: 'unset'}, {project: 'acme-api'}),
     ['Nobody found: the githubRepos setting names no repository for acme-api; set it with ch-local\'s `settings set ch-pack-sentry-to-linear.githubRepos` command, in your own terminal; the setting holds every project\'s repository in one value.']);
