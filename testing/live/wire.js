@@ -86,6 +86,8 @@ async function wire(config, {open, start, stop, raiseFn, now, sleep}) {
       openMatches: (p) => R.openMatches(sentry.call, read.call, {org, project: slug(p), team}),
       marked: (marker, made) => R.marked(read.call, team, marker, now(), made),
       issueState: (id) => R.issueState(read.call, id),
+      openHolders: (p) => R.openHolders(sentry.call, read.call, {org, project: slug(p), team}),
+      markedComments: (id, shortId) => R.markedComments(read.call, id, shortId),
       otherTeamListing: async () => R.listing(read.call, await otherTeam()),
       refused: async (row) => {
         if (teamClient == null) teamClient = await opened('linear', config.linear.teamKeyFile);
@@ -136,6 +138,7 @@ async function wire(config, {open, start, stop, raiseFn, now, sleep}) {
       }
     },
     log,
+    sleep,
   };
   const close = closeAll;
   // the org and the projects, for the guard: never printed

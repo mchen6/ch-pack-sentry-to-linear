@@ -129,6 +129,49 @@ test('the walk\'s pre-check: per issue of the project\'s day, the pack\'s own ma
   assert.match(sentry.calls[0].args.query, /project:acme-web lastSeen:-1d/);
 });
 
+test('the open holders of the project\'s day: by the same match, each open one\'s short id and Linear issue; closed, cut-off and unmatched ones left out', async () => {
+  const at = '2026-12-26T17:00:00Z';
+  const item = (shortId) => ({shortId, title: 't', status: 'unresolved', count: '1', userCount: 1, firstSeen: at, lastSeen: at, project: {slug: 'acme-web'}});
+  const sentry = fake(() => ({isError: false, structured: {issues: [item('WEB-1'), item('WEB-2'), item('WEB-3'), item('WEB-4')]}}));
+  const holder = (link, over) => ({uuid: 'c1b2c3d4-0000-4000-8000-0123456789ab', id: 'EXA-3', teamId: TEAM, description: `Sentry issue: ${link}`,
+    statusType: 'started', archivedAt: null, createdAt: at, ...over});
+  const linear = fake((tool, args) => {
+    const link = args.query.slice(1, -1);
+    if (link.endsWith('/WEB-1')) return page('issues', [holder(link)]);
+    if (link.endsWith('/WEB-2')) return page('issues', [holder(link, {id: 'EXA-4', statusType: 'completed', completedAt: at})]);
+    if (link.endsWith('/WEB-3')) return page('issues', [holder(link, {id: 'EXA-5'})], true);
+    return page('issues', [holder(`${link}0`)]);
+  });
+  assert.deepStrictEqual(await R.openHolders(sentry.call, linear.call, {org: 'acme-example', project: 'acme-web', team: TEAM}), [{shortId: 'WEB-1', id: 'EXA-3', uuid: 'c1b2c3d4-0000-4000-8000-0123456789ab'}]);
+  assert.deepStrictEqual(await R.openMatches(sentry.call, linear.call, {org: 'acme-example', project: 'acme-web', team: TEAM}), {issues: 4, open: 1, undecided: 1});
+});
+
+test('a Linear issue\'s marked comments for one Sentry issue: those of its one page whose first line is the pack\'s marker and whose link is that issue\'s; a person\'s, and another issue\'s, left out; a refused list is an error', async () => {
+  const mk = (id, tail) => ({id, body: `Added by countinghouse from Sentry; events through 2026-12-26\nSentry issue: https://acme-example.sentry.io/issues/${tail}`});
+  const {call, calls} = fake(() => page('comments', [mk('c1', 'WEB-7'), {id: 'c2', body: 'a person\'s note on https://acme-example.sentry.io/issues/WEB-7'},
+    {id: 'c3', body: 'quoting it: Added by countinghouse from Sentry'}, mk('c4', 'WEB-1'), mk('c5', 'WEB-70'), mk('c6', 'WEB-7')]));
+  assert.strictEqual(await R.markedComments(call, 'EXA-3', 'WEB-7'), 2);
+  assert.deepStrictEqual(calls.map((c) => [c.tool, c.args]), [['list_comments', {issueId: 'EXA-3', limit: 250}]]);
+  await assert.rejects(R.markedComments(fake(() => ({isError: true, json: []})).call, 'EXA-3', 'WEB-7'), /EXA-3/);
+  // (a project slug with an underscore: its short id is matched whole, as the link holds it; a longer one is another issue)
+  const u = fake(() => page('comments', [mk('c1', 'MY_APP-7'), mk('c2', 'MY_APP-7_X'), mk('c3', 'MYAPP-7'), mk('c4', 'MY.APP-7'), mk('c5', 'MY_APP-7')]));
+  assert.strictEqual(await R.markedComments(u.call, 'EXA-3', 'MY_APP-7'), 2);
+});
+
+test('the open holders are taken from the issues a run reads, the 10 most frequent: the search\'s 11th isn\'t matched', async () => {
+  const at = '2026-12-26T17:00:00Z';
+  const item = (shortId) => ({shortId, title: 't', status: 'unresolved', count: '1', userCount: 1, firstSeen: at, lastSeen: at, project: {slug: 'acme-web'}});
+  const ids = Array.from({length: 11}, (_, k) => `WEB-${k + 1}`);
+  const sentry = fake(() => ({isError: false, structured: {issues: ids.map(item)}}));
+  const linear = fake(() => page('issues', []));
+  assert.deepStrictEqual(await R.openHolders(sentry.call, linear.call, {org: 'acme-example', project: 'acme-web', team: TEAM}), []);
+  assert.strictEqual(linear.calls.length, 10);
+  assert.ok(!linear.calls.some((c) => c.args.query.endsWith('/WEB-11"')));
+  // (the walk's pre-check still counts the 11th)
+  const s2 = fake(() => ({isError: false, structured: {issues: ids.map(item)}}));
+  assert.strictEqual((await R.openMatches(s2.call, fake(() => page('issues', [])).call, {org: 'acme-example', project: 'acme-web', team: TEAM})).issues, 11);
+});
+
 test('the walk\'s pre-check finds a link the list cuts off, and an issue whose whole text can\'t be read is undecided', async () => {
   const at = '2026-12-26T17:00:00Z';
   const item = (shortId) => ({shortId, title: 't', status: 'unresolved', count: '1', userCount: 1, firstSeen: at, lastSeen: at, project: {slug: 'acme-web'}});

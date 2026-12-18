@@ -18,7 +18,10 @@
 //           otherTeamListing, refused, sentryText, searchHits, other}, secrets (row -> {secrets} | {refused}), raise, waitIngest, run, log, dry,
 //           seen (optional: (row name, answer, its run's issues as Linear shows them) after each row's check)}
 //   a row whose check has files: true names its own raised errors in its run's file: the ids Sentry lists for its marker
-//   since its raise (reads.raisedIds), exactly as many as it raised and none an earlier row named, else it isn't run
+//   since its raise (reads.raisedIds), exactly as many as it raised and none an earlier row named, else it isn't run;
+//   a run given file (those rows, and K1) fails on any write or attempt for an id not named there, comments included,
+//   on an open match not named that isn't drafted commentNotNamed, and on a new comment Linear holds on one
+//   (reads.openHolders and markedComments, before and after the run)
 // -> {rows: [{row, pass, failures, counts} | {row, pass: false, notRun: true, failures: [why]}], planned (a dry run),
 //     refused | stopped (why the block ended early)}
 const G = require('./gates');
@@ -26,6 +29,10 @@ const {ROWS} = require('./rows');
 const {WALK} = require('./walk');
 
 const CHECKS = {...ROWS, ...WALK};
+// a row given file: the waits after its run before each count of the pack's comments on the open matches it isn't given
+// (design constants: Linear lists a new comment a little after it is made)
+const SETTLE_MS = 3000;
+const RECHECK_MS = 4000;
 // the rows whose check reads the raw secret values and what Sentry returned, and the rows whose raise must hold them
 const READS_SECRETS = new Set(['E9', 'K1']);
 const RAISES_SECRETS = new Set(['E9', 'K0']);
@@ -185,6 +192,10 @@ async function runRow(given, deps, record, prev, namedBy = new Map()) {
     }
   }
   const before = await state(row, deps);
+  // (a row given file: the pack's comments for each open match it isn't given, as Linear holds them on that match, by
+  // its uuid, else its identifier; read again after the run)
+  const unnamed = Array.isArray(row.file) ? await unnamedHolders(row, deps) : [];
+  for (const h of unnamed) h.before = await countOf(h, deps);
   deps.log({...lineOf('linear', row.creates + (row.comments || 0), row, 'run'), total: await total() + row.creates});
   const answer = await deps.run(row);
   const made = createsOf(answer);
@@ -208,8 +219,65 @@ async function runRow(given, deps, record, prev, namedBy = new Map()) {
     const read = new Set(listOf(answer, 'issues').map((i) => i.shortId));
     for (const id of row.file) if (!read.has(id)) failures.push(`the run didn't read ${id}, which it was given in file`);
   }
+  if (Array.isArray(row.file)) failures.push(...unnamedWrites(answer, row.file, filesOwn(row)));
+  // (one an earlier run may have commented on is left out: that comment can land during this run)
+  const earlierOpen = new Set(listOf(answer, 'mayHaveBeenMade').filter((x) => x.from === 'earlier').map((x) => x.shortId));
+  const counted = unnamed.filter((x) => !earlierOpen.has(x.shortId));
+  if (counted.length > 0) {
+    const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
+    // (Linear lists a new comment a little after it is made: counted once settled, then again a little later)
+    for (const wait of [SETTLE_MS, RECHECK_MS]) {
+      await sleep(wait);
+      for (const h of counted) h.after = [...(h.after || []), h.before == null ? null : await countOf(h, deps)];
+    }
+  }
+  for (const h of counted) {
+    if (h.after.some((n) => n == null)) failures.push(`${h.shortId}, an open match the run wasn't given in file: its comments in Linear couldn't be counted`);
+    else if (h.after.some((n) => n > h.before)) failures.push(`${h.shortId}, an open match the run wasn't given in file, has a new comment in Linear`);
+    else if (h.after.some((n) => n < h.before)) failures.push(`${h.shortId}, an open match the run wasn't given in file: its comments in Linear went down during the run`);
+  }
   deps.log({target: 'count', count: 0, runId: row.runId, whatFor: `after ${row.row}`, total: await total()});
   return {result: {row: row.row, pass: failures.length === 0, failures, counts: countsOf(answer)}, answer, issues: after.marked, raisedIds, lost, file: row.file};
+}
+
+async function unnamedHolders(row, deps) {
+  return (await deps.reads.openHolders(row.project)).filter((h) => !row.file.includes(h.shortId)).map((h) => ({...h, key: h.uuid || h.id || null}));
+}
+// -> the count, or null when it couldn't be read (no key, or Linear refused it)
+async function countOf(h, deps) {
+  if (h.key == null) return null;
+  try {
+    return await deps.reads.markedComments(h.key, h.shortId);
+  } catch {
+    return null;
+  }
+}
+
+// A run given file writes only for the ids named there, comments included (Matt's (c), 12-17): no write or attempt for
+// another id, and each open match it read but wasn't given is drafted commentNotNamed, with no call. An earlier run's
+// open intent (mayHaveBeenMade from 'earlier') is not this run's, and needs no draft. A create already said by the
+// create line (a written one; for a row naming its own errors, also createsOf's) is not said again.
+// These are read from the run's own answer; the pack's own comments (the marker's) on each open match not named are
+// counted in Linear before and after the run, so a comment the answer leaves out is seen too. Each is counted by its own
+// short id, which the pack's comment names in its link, so a Linear issue shared with a named id is counted too. Limits:
+// only the answer speaks for an issue that has an open match only after the run's start, one the pre-check's match can't
+// decide (a cut list, a text not read whole), and one an earlier run may have commented on. A read of the open matches
+// that fails stops the block, as the other reads before a run do.
+function unnamedWrites(answer, file, own) {
+  const out = [];
+  const named = new Set(file);
+  const earlier = new Set(listOf(answer, 'mayHaveBeenMade').filter((x) => x.from === 'earlier').map((x) => x.shortId));
+  const said = new Set(own ? createsOf(answer) : listOf(answer, 'written').filter((w) => w.kind === 'create'));
+  for (const w of listOf(answer, 'written')) if (!said.has(w) && !named.has(w.shortId)) out.push(`the run wrote a ${w.kind} for ${w.shortId}, which it wasn't given in file`);
+  for (const k of ['failed', 'mayHaveBeenMade']) {
+    for (const x of listOf(answer, k)) if (!said.has(x) && x.from !== 'earlier' && !named.has(x.shortId)) out.push(`the run tried a ${x.kind} for ${x.shortId}, which it wasn't given in file`);
+  }
+  const drafted = new Set(listOf(answer, 'drafted').filter((d) => d.why === 'commentNotNamed').map((d) => d.shortId));
+  for (const i of listOf(answer, 'issues')) {
+    const open = i.linear != null && i.linear.match != null && i.linear.match.open === true;
+    if (open && !named.has(i.shortId) && !earlier.has(i.shortId) && !drafted.has(i.shortId)) out.push(`${i.shortId}, an open match the run wasn't given in file, has no commentNotNamed draft`);
+  }
+  return out;
 }
 
 const notRunOf = (row, why) => ({row: row.row, pass: false, notRun: true, failures: [why]});
@@ -270,4 +338,4 @@ async function runBlock(block, deps) {
   return {rows};
 }
 
-module.exports = {runBlock, fileOf};
+module.exports = {runBlock, fileOf, SETTLE_MS, RECHECK_MS};

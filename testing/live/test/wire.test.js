@@ -142,6 +142,17 @@ test('the org and the projects are found at run time and given back only as valu
   assert.deepStrictEqual(s.calls.filter((c) => c.tool.startsWith('find_')).map((c) => [c.who, c.tool]), [['sentry', 'find_organizations'], ['sentry', 'find_projects'], ['sentry', 'find_projects'], ['sentry', 'find_projects']]);
 });
 
+test('the open holders and their marked comments are read through the Sentry key and the read-only key', async () => {
+  const at = '2026-12-26T17:00:00Z';
+  const s = setup({issues: [{shortId: 'WORKER-1', lastSeen: at}]});
+  const {deps} = await wire(s.config, {open: s.open, start: s.start, stop: s.stop, raiseFn: s.raiseFn, now: s.now, sleep: async () => {}});
+  assert.deepStrictEqual(await deps.reads.openHolders('c'), []);
+  assert.deepStrictEqual(s.calls.filter((c) => ['search_issues', 'list_issues'].includes(c.tool)).map((c) => [c.who, c.tool]), [['sentry', 'search_issues'], ['read', 'list_issues']]);
+  assert.strictEqual(typeof deps.reads.markedComments, 'function');
+  // (the settle's waits after a run go through the sleep given)
+  assert.strictEqual(typeof deps.sleep, 'function');
+});
+
 test('the walk\'s pre-check searches the project through the Sentry key and each issue\'s link in the team through the read-only key', async () => {
   const at = '2026-12-26T17:00:00Z';
   const s = setup({issues: [{shortId: 'WORKER-1', lastSeen: at}]});
