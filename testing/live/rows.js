@@ -36,8 +36,11 @@ function seedChanged(ctx, n) {
   return out;
 }
 
+// files: the row names its own raised errors in the run's file (drive.js), under (d'): the rows that create, and E8,
+// whose refused write is tried only for a named issue
 const ROWS = {
   E1: {
+    files: true,
     what: 'a new Sentry issue',
     creates: 1,
     check(ctx) {
@@ -97,6 +100,7 @@ const ROWS = {
     },
   },
   E8: {
+    files: true,
     what: 'the read-only key',
     creates: 0,
     check(ctx) {
@@ -124,6 +128,7 @@ const ROWS = {
     },
   },
   E3: {
+    files: true,
     what: 'a completed match Sentry saw again',
     creates: 1,
     check(ctx) {
@@ -157,6 +162,7 @@ const ROWS = {
     },
   },
   E7: {
+    files: true,
     what: 'the caps',
     // 21 - k new errors, k being the window's count when E7 starts
     creates: (k) => 20 - k,
@@ -173,6 +179,7 @@ const ROWS = {
     },
   },
   E9: {
+    files: true,
     what: 'every secret shape in redact\'s own tests',
     // ctx.secrets: the raw values (built from the fixture app at run time); ctx.sentryText: what Sentry returned for the
     // run's issues; ctx.after.searchHits: the team's issues a search for any value found
@@ -194,6 +201,7 @@ const ROWS = {
     },
   },
   E10: {
+    files: true,
     what: 'the hostile titles',
     // ctx.raised: how many hostile issues the run raised; each makes one new issue
     creates: (n) => n,
@@ -223,6 +231,7 @@ const ROWS = {
     },
   },
   E11: {
+    files: true,
     what: 'the pack set for its team with the team key, against one unused link set',
     creates: 3,
     // ctx.refused: the team key's get_issue, list_comments and save_comment on one of the other team's issues; ctx.otherTeamIds: the other team's
@@ -241,6 +250,7 @@ const ROWS = {
     },
   },
   E12: {
+    files: true,
     what: 'a title holding another fixture issue\'s link',
     creates: (n) => n,
     // ctx.otherLink: the other issue's Sentry link; before/after.other: {holders: the identifiers a search by its link

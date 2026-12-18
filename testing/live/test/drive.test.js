@@ -27,6 +27,8 @@ function world(over = {}) {
       unresolved: async () => w.unresolved,
       marked: async () => w.marked,
       issueState: async () => w.seed,
+      // (Sentry's ids for the row's marker since its raise: as many as it raised, by default)
+      raisedIds: async (row) => Array.from({length: row.newIssues}, (_, i) => `WEB-${i + 1}`),
     },
     raise: async (row) => { events.push(`raise ${row.row}`); return {sent: row.newIssues, at: new Date(NOW).toISOString()}; },
     waitIngest: async (row) => { events.push(`wait ${row.row}`); },
@@ -189,7 +191,7 @@ test('E7 is sized when it starts: 21 - k errors raised and 20 - k creates, k bei
   assert.deepStrictEqual(raised, [{set: 'e7', project: 'b', count: 4}]);
   assert.ok(events.includes('log linear 3 E7 run 7'));
   const full = world({window: 20});
-  assert.match((await runBlock({id: 'b', expectedInWindow: 20, rows: [E7]}, full.deps)).refused, /E7: the window already holds 20/);
+  assert.match((await runBlock({id: 'b', expectedInWindow: 20, rows: [E7]}, full.deps)).stopped, /E7: not run: the window holds 20 creates/);
 });
 
 test('a walk block runs in a fresh home only', async () => {
@@ -323,4 +325,113 @@ test('the walk is refused before its raise when K1\'s creates would pass the tea
   assert.match(out.refused, /K0: the window would hold 21 creates/);
   assert.ok(!events.some((e) => String(e).startsWith('raise')));
   assert.deepStrictEqual(filed, []);
+});
+
+// (d'): a row that plans creates names its own raised errors in file, read by the run's marker after its raise
+function fileWorld(byRun, answers, over = {}) {
+  const w = world({answers, ...over});
+  const filed = [];
+  w.deps.reads.raisedIds = async (row) => byRun[row.runId] || [];
+  const run = w.deps.run;
+  w.deps.run = async (row) => { filed.push([row.row, row.file]); return run(row); };
+  return {...w, filed};
+}
+const made1 = (s, id) => empty({issues: [{shortId: s, link: 'l', linear: {match: null, possibleMatch: null}}], written: [created(s, id)]});
+
+test('a create row names exactly its own raised errors in file; a row with no create names none', async () => {
+  const E2 = {row: 'E2', runId: 'e2-1226', project: 'b', raise: {set: 'labelled', only: [2]}, events: 1, newIssues: 0, creates: 0, comments: 1, seeds: {seed: 'EXA-2'}};
+  const f = fileWorld({'e1-1226': ['WEB-1'], 'e2-1226': ['WEB-7']}, [made1('WEB-1', 'EXA-9'), empty()]);
+  await runBlock({id: 'b', expectedInWindow: 0, rows: [E1, E2]}, f.deps);
+  assert.deepStrictEqual(f.filed, [['E1', ['WEB-1']], ['E2', undefined]]);
+});
+
+test('two create rows raising in the same project: neither names the other\'s ids, and an id named before stops the row', async () => {
+  const E1b = {...E1, runId: 'e1-1227'};
+  const f = fileWorld({'e1-1226': ['WEB-1'], 'e1-1227': ['WEB-2']}, [made1('WEB-1', 'EXA-9'), made1('WEB-2', 'EXA-10')]);
+  await runBlock({id: 'b', expectedInWindow: 0, rows: [E1, E1b]}, f.deps);
+  assert.deepStrictEqual(f.filed, [['E1', ['WEB-1']], ['E1', ['WEB-2']]]);
+  const g = fileWorld({'e1-1226': ['WEB-1'], 'e1-1227': ['WEB-1']}, [made1('WEB-1', 'EXA-9'), empty()]);
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1, E1b]}, g.deps);
+  assert.strictEqual(out.stopped, 'E1: not run: WEB-1 was named by E1 before');
+  assert.deepStrictEqual(g.filed, [['E1', ['WEB-1']]]);
+});
+
+test('a create row whose search lists other than its raised count stops before its run, with no filing call', async () => {
+  for (const ids of [[], ['WEB-1', 'WEB-9']]) {
+    const f = fileWorld({'e1-1226': ids}, [made1('WEB-1', 'EXA-9')]);
+    const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+    const line = `Sentry lists ${ids.length} of the 1 errors raised`;
+    assert.strictEqual(out.stopped, `E1: not run: ${line}`);
+    assert.deepStrictEqual(f.filed, []);
+    // (after its raise too, the row is in the rows as not run, never a pass)
+    assert.deepStrictEqual(out.rows, [{row: 'E1', pass: false, notRun: true, failures: [line]}]);
+  }
+});
+
+test('a create row that created an issue it wasn\'t given in file fails', async () => {
+  const two = empty({issues: [], written: [created('WEB-1', 'EXA-9'), created('WEB-5', 'EXA-11')]});
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [two]);
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+  assert.ok(out.rows[0].failures.includes('the run created WEB-5, which it wasn\'t given in file'), JSON.stringify(out.rows[0].failures));
+});
+
+test('E8, the read-only key, names its raised errors so that the write is tried and refused', async () => {
+  const E8 = {row: 'E8', runId: 'e8-1226', project: 'b', key: 'read', raise: {set: 'e8', project: 'b'}, newIssues: 2, creates: 0, comments: 0};
+  const f = fileWorld({'e8-1226': ['WEB-3', 'WEB-4']}, [empty()]);
+  await runBlock({id: 'b', expectedInWindow: 0, rows: [E8]}, f.deps);
+  assert.deepStrictEqual(f.filed, [['E8', ['WEB-3', 'WEB-4']]]);
+});
+
+test('a create row that would name more than the filing tool takes is not run, before its raise', async () => {
+  const big = {...E1, newIssues: 11, creates: 11};
+  const f = fileWorld({}, []);
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [big]}, f.deps);
+  assert.strictEqual(out.stopped, 'E1: not run: it would name 11 errors; the filing tool takes at most 10');
+  assert.ok(!f.events.some((e) => e.startsWith('raise')));
+});
+
+test('E7 below 11 in the window is not run, before its raise: shown as not run, never a pass, and the block not all green', async () => {
+  const E7 = {row: 'E7', runId: 'e7-1229', project: 'b', raise: {set: 'e7', project: 'b'}};
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [made1('WEB-1', 'EXA-9')], {window: 9});
+  const out = await runBlock({id: 'b', expectedInWindow: 9, rows: [E1, E7]}, f.deps);
+  const line = 'the window holds 10 creates; E7 needs at least 11, so that its 11 errors fit one run\'s 10';
+  assert.strictEqual(out.stopped, `E7: not run: ${line}`);
+  assert.deepStrictEqual(out.rows.at(-1), {row: 'E7', pass: false, notRun: true, failures: [line]});
+  assert.ok(!f.events.includes('raise E7'));
+  assert.ok(out.rows.some((r) => !r.pass));
+  // (the dry plan says the same)
+  const dry = fileWorld({}, [], {window: 10});
+  assert.strictEqual((await runBlock({id: 'b', expectedInWindow: 10, rows: [E7]}, {...dry.deps, dry: true})).stopped, 'E7: not run: the window holds 10 creates; E7 needs at least 11, so that its 11 errors fit one run\'s 10');
+});
+
+test('E7 at 11 or more names all its 21 - k raised errors, at least the cap\'s size, so its last create meets the cap', async () => {
+  const E7 = {row: 'E7', runId: 'e7-1229', project: 'b', raise: {set: 'e7', project: 'b'}};
+  const ids = Array.from({length: 8}, (_, i) => `WEB-${i + 1}`);
+  const f = fileWorld({'e7-1229': ids}, [empty()], {window: 13});
+  await runBlock({id: 'b', expectedInWindow: 13, rows: [E7]}, f.deps);
+  assert.deepStrictEqual(f.filed, [['E7', ids]]);
+  assert.ok(f.filed[0][1].length === 20 - 13 + 1);
+});
+
+test('a create row\'s check counts only its own run\'s creates: an earlier run\'s open intent is not one it made unnamed', async () => {
+  const a = made1('WEB-1', 'EXA-9');
+  a.mayHaveBeenMade = [{shortId: 'WEB-5', kind: 'create', from: 'earlier'}];
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [a]);
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+  assert.ok(!out.rows[0].failures.some((l) => l.includes('WEB-5')), JSON.stringify(out.rows[0].failures));
+});
+
+test('a create row fails when the run didn\'t read an id it was given', async () => {
+  const f = fileWorld({'e1-1226': ['WEB-1']}, [empty({issues: [], written: []})]);
+  const out = await runBlock({id: 'b', expectedInWindow: 0, rows: [E1]}, f.deps);
+  assert.ok(out.rows[0].failures.includes('the run didn\'t read WEB-1, which it was given in file'), JSON.stringify(out.rows[0].failures));
+});
+
+test('E7 at exactly 11 in the window names 10, the most a file takes', async () => {
+  const E7 = {row: 'E7', runId: 'e7-1229', project: 'b', raise: {set: 'e7', project: 'b'}};
+  const ids = Array.from({length: 10}, (_, i) => `WEB-${i + 1}`);
+  // (its project holds no other unresolved issue: the run reads all 10)
+  const f = fileWorld({'e7-1229': ids}, [empty()], {window: 11, unresolved: 0});
+  await runBlock({id: 'b', expectedInWindow: 11, rows: [E7]}, f.deps);
+  assert.deepStrictEqual(f.filed, [['E7', ids]]);
 });
