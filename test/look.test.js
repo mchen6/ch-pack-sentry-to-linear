@@ -164,7 +164,7 @@ test('filed: yes with the open, closed or seen-again issue, possibly with the ru
 test('who: nobody, with why, when neither Sentry nor GitHub names anyone', async () => {
   const output = await answered(PATHS['not filed']);
   assert.deepStrictEqual(output.issues[0].who, {sentryAssignee: null, assigneeWithheld: false, commits: [], nobody: 'unset'});
-  assert.ok(output.summary.includes('Nobody found: the githubRepos setting names no repository for acme-api.'), output.summary);
+  assert.ok(output.summary.includes('Nobody found: the githubRepos setting names no repository for acme-api; set it with ch-local\'s `settings set ch-pack-sentry-to-linear.githubRepos` command, in your own terminal; the setting holds every project\'s repository in one value.'), output.summary);
 });
 
 test('a search Linear doesn\'t answer leaves the issue untold, with why; nothing is said filed or not', async () => {
@@ -234,7 +234,7 @@ test('who and filed are said in business\'s words (12-17)', () => {
   }
   // (business's words pending, 12-17: the setting and the project named, never a guess about the key)
   assert.deepStrictEqual(T.whoText({sentryAssignee: null, commits: [], nobody: 'unset'}, {project: 'acme-api'}),
-    ['Nobody found: the githubRepos setting names no repository for acme-api.']);
+    ['Nobody found: the githubRepos setting names no repository for acme-api; set it with ch-local\'s `settings set ch-pack-sentry-to-linear.githubRepos` command, in your own terminal; the setting holds every project\'s repository in one value.']);
   // (no project to name: Sentry's item for it gave none)
   assert.deepStrictEqual(T.whoText({sentryAssignee: null, commits: [], nobody: 'unset'}), ['Nobody found: no GitHub repository is set for this issue\'s project.']);
   const lin = {id: 'ENG-12', url: null};
@@ -436,16 +436,16 @@ test('the same nobody for several issues is said once, naming them; reasons that
   const unset = {state: 'noRepo', why: 'unset'};
   const three = run([unset, unset, unset]);
   assert.strictEqual(three.summary, 'ACME-API-1: not filed. ACME-API-2: not filed. ACME-API-3: not filed. '
-    + 'Nobody found for ACME-API-1, ACME-API-2 and ACME-API-3: the githubRepos setting names no repository for acme-api.');
+    + 'Nobody found for ACME-API-1, ACME-API-2 and ACME-API-3: the githubRepos setting names no repository for acme-api; set it with ch-local\'s `settings set ch-pack-sentry-to-linear.githubRepos` command, in your own terminal; the setting holds every project\'s repository in one value.');
   assert.ok(three.issues.every((i) => i.who.nobody === 'unset'), 'the answer\'s own field is kept for each');
   const two = run([{state: 'off'}, {state: 'off'}]);
   assert.strictEqual(two.summary, 'ACME-API-1: not filed. ACME-API-2: not filed. Nobody found for ACME-API-1 and ACME-API-2: no GitHub token is set up, so no commit was looked up.');
   // two projects with no repository: the words differ, so each issue keeps its own
   const mixed = run([unset, unset], ['acme-api', 'acme-web']);
-  assert.strictEqual(mixed.summary, 'ACME-API-1: not filed. Nobody found: the githubRepos setting names no repository for acme-api. '
-    + 'ACME-API-2: not filed. Nobody found: the githubRepos setting names no repository for acme-web.');
+  assert.strictEqual(mixed.summary, 'ACME-API-1: not filed. Nobody found: the githubRepos setting names no repository for acme-api; set it with ch-local\'s `settings set ch-pack-sentry-to-linear.githubRepos` command, in your own terminal; the setting holds every project\'s repository in one value. '
+    + 'ACME-API-2: not filed. Nobody found: the githubRepos setting names no repository for acme-web; set it with ch-local\'s `settings set ch-pack-sentry-to-linear.githubRepos` command, in your own terminal; the setting holds every project\'s repository in one value.');
   const one = run([unset, {state: 'noFiles'}]);
-  assert.ok(one.summary.includes('ACME-API-1: not filed. Nobody found: the githubRepos setting names no repository for acme-api.'), one.summary);
+  assert.ok(one.summary.includes('ACME-API-1: not filed. Nobody found: the githubRepos setting names no repository for acme-api; set it with ch-local\'s `settings set ch-pack-sentry-to-linear.githubRepos` command, in your own terminal; the setting holds every project\'s repository in one value.'), one.summary);
   assert.ok(one.summary.includes('ACME-API-2: not filed. Nobody found: the error\'s stack names no file to look up.'), one.summary);
 });
 
