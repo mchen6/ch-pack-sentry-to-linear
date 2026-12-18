@@ -469,3 +469,57 @@ test('earlier calls are read for this org and team; a made write with no readabl
     `Written by an earlier run in about the last day: ENG-52 ${noTeam.url}`]);
   assert.deepStrictEqual(out.written.map((w) => w.shortId), ['ACME-API-1']);
 });
+
+// A possible match the user names in file is written like any other create: the summary's clause says what happened
+// to it -- created, may have been made, not written -- and "an issue drafted" only for one not named
+// (each issue's title search finds a Linear issue of its own whose title holds its short id: a possible match)
+const possibleOf = (q) => {
+  const m = /^(ACME-API-(\d+)) /.exec(q);
+  return m == null ? [] : [linearItem({id: `ENG-7${m[2]}`, url: urlOf(`ENG-7${m[2]}`), title: `Times out (${m[1]})`})];
+};
+async function runNamed(count, named, answer) {
+  fakes.reset();
+  fakes.answers = answer;
+  const s = standIn(Array.from({length: count}, (_, i) => sentryItem(i + 1)), {fallback: possibleOf});
+  const {readPhase} = require('../lib/read');
+  const {writePhase} = require('../lib/write');
+  const r = await readPhase(s.ctx, input, {clock: () => T0});
+  assert.deepStrictEqual(r.decisions.map((d) => d.action), r.decisions.map(() => 'draft'), 'every issue a possible match');
+  return checked(await writePhase(s.ctx, r, {notAfter: NOT_AFTER, clock: () => T0, file: named}));
+}
+// the summary's first sentence: the clauses
+const clausesOf = (out) => out.summary.slice(0, out.summary.indexOf(').') + 2);
+const ONE = '1 Sentry issue in the window, most frequent first: 1 with a possible match to check';
+const madeAnswer = (action, i) => created(i);
+
+test('a named possible match that is created: its clause says created', async () => {
+  const out = await runNamed(1, ['ACME-API-1'], madeAnswer);
+  assert.strictEqual(clausesOf(out), `${ONE} (created).`);
+  assert.deepStrictEqual(out.written.map((w) => w.shortId), ['ACME-API-1']);
+  // (named and created: nothing is left to name, so the summary doesn't ask for it)
+  assert.ok(!out.summary.includes('New issues are filed only when you name them'), out.summary);
+});
+
+test('a named possible match whose create may have been made: its clause says so', async () => {
+  const out = await runNamed(1, ['ACME-API-1'], () => ({written: false, why: 'unknown', detail: 'fixed text'}));
+  assert.strictEqual(clausesOf(out), `${ONE} (may have been made).`);
+  assert.deepStrictEqual(out.mayHaveBeenMade.map((m) => m.shortId), ['ACME-API-1']);
+});
+
+test('a named possible match whose create is refused: its clause says not written', async () => {
+  const out = await runNamed(1, ['ACME-API-1'], () => ({written: false, why: 'dup', detail: 'fixed text'}));
+  assert.strictEqual(clausesOf(out), `${ONE} (not written).`);
+  assert.deepStrictEqual(out.failed.map((f) => f.shortId), ['ACME-API-1']);
+});
+
+test('a possible match not named: its clause says an issue drafted, and nothing is written', async () => {
+  const out = await runNamed(1, [], madeAnswer);
+  assert.strictEqual(clausesOf(out), `${ONE} (an issue drafted).`);
+  assert.deepStrictEqual(out.written, []);
+});
+
+test('two possible matches, one named and created: the clause counts each outcome', async () => {
+  const out = await runNamed(2, ['ACME-API-2'], madeAnswer);
+  assert.strictEqual(clausesOf(out), '2 Sentry issues in the window, most frequent first: 2 with a possible match to check (1 created, 1 drafted).');
+  assert.deepStrictEqual(out.written.map((w) => w.shortId), ['ACME-API-2']);
+});
