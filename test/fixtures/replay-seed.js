@@ -31,7 +31,8 @@ const WORKSPACE = 'probe-ws-example';
 const TEAM_KEY = 'PRB';
 const T0 = Date.parse('2026-12-01T12:00:00Z');
 // (the two new issues named, as the filing tool needs them named to create them)
-const INPUT = {projects: ['acme-api'], window: 7, file: ['ACME-API-1', 'ACME-API-3']};
+// (the open match ACME-API-2 named too: a run given ids writes for them alone, comments included -- Matt, 12-17)
+const INPUT = {projects: ['acme-api'], window: 7, file: ['ACME-API-1', 'ACME-API-2', 'ACME-API-3']};
 const SETTINGS = {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: TEAM_KEY}};
 // what no recording may hold: the seed plants each where a live answer would carry one
 const PRIVATE = ['Test Person', 'Pat Example', '/home/someone/', 'eng-1-typeerror-boom', 'srv-private-7'];

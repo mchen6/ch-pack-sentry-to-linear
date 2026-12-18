@@ -32,7 +32,7 @@ module.exports = async (input, ctx) => {
   if (!DAYS.includes(days)) throw invalid('window must be 1, 7, 14 or 30 days: for another number, Sentry\'s event counts would cover more days than the window');
   const given = input.githubRepo === undefined ? null : repoAndFolder(input.githubRepo);
   if (input.githubRepo !== undefined && given == null) throw invalid('githubRepo must be <owner>/<repository>, with :<folder> after it if needed');
-  // file: the short ids the user named after seeing the drafts; only those may be created (Matt, 12-17)
+  // file: the short ids the user named after seeing the look's answer or the drafts; only those may be created (Matt, 12-17)
   const {file} = input;
   if (file !== undefined && (!Array.isArray(file) || file.length < 1 || file.length > MAX_FILE || !file.every((s) => typeof s === 'string' && SHORT_ID.test(s))
     || new Set(file).size !== file.length)) {

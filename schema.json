@@ -33,7 +33,7 @@
           },
           "file": {
             "title": "the issues to file, by Sentry short id",
-            "description": "The short ids of the drafts the user chose to file, after seeing them. Only these are created. One with a possible match is created saying it may be the same; one matching an open Linear issue gets its comment instead; one matching a closed one stays a draft. Left out, no new issue is created.",
+            "description": "The short ids the user chose to file, after seeing them in the look's answer or the drafts. Only these are created, and only when this run lists them. One with a possible match is created saying it may be the same; one matching an open Linear issue gets its comment instead; one matching a closed one stays a draft. Given, nothing else is written: an open match not named gets no comment. Left out, no new issue is created, and open matches get their comments, within the limits.",
             "type": "array",
             "minItems": 1,
             "maxItems": 10,
@@ -1039,6 +1039,7 @@
                   "enum": [
                     "possibleMatch",
                     "notNamed",
+                    "commentNotNamed",
                     "closedMatch",
                     "late",
                     "stopped",

@@ -129,7 +129,8 @@ test('the look tool\'s declaration says it only reads', () => {
   assert.strictEqual(look.description, 'Read only: never writes to Linear or Sentry. For Sentry issues, given by short id, in any project of the organization and '
     + 'any status, or as the most frequent unresolved issues of 1 to 3 projects in a time window (at most 10), it says whether each is already filed in Linear (yes, possibly or no, with the Linear issue), who '
     + 'could look at it (its assignee in Sentry and who last changed the files in its stack; never who caused it), and any write from this machine for it '
-    + 'not known to have finished. To file or comment, use sentry_to_linear.');
+    + 'not known to have finished. To file or comment, use sentry_to_linear with the short ids the user names from this answer in its file input. '
+    + 'It files only unresolved issues its own run lists, so give it projects and a window that list them.');
 });
 
 // The look's answer, path by path, against its own output schema (compiled as the runtime does)
@@ -348,7 +349,7 @@ test('the status is said in Sentry\'s own word, except unresolved; one it can\'t
 test('the README says the look in the cleared words', () => {
   const readme = require('./fixtures/text-lines').linesOf(path.join(REPO, 'README.md'));
   assert.ok(readme.includes('Two tools: `sentry_to_linear`, which drafts Sentry issues for Linear and files the ones you name, and `sentry_to_linear_lookup`, which only looks.'));
-  assert.ok(readme.some((l) => l.includes(' It comments where Linear already has the issue, and creates only the issues named in the file input; to look without writing, use `sentry_to_linear_lookup`. ')));
+  assert.ok(readme.some((l) => l.includes(' It comments where Linear already has the issue, and creates only the issues named in the file input; given that input, it writes only for the issues named there, comments included. To look without writing, use `sentry_to_linear_lookup`. ')));
   assert.ok(readme.includes('`sentry_to_linear_lookup` only reads: it never writes to Linear or Sentry. Give it 1 to 10 Sentry short ids, in any project of the '
     + 'organization and any status, or 1 to 3 projects and a window as above, for their 10 most frequent unresolved issues together. For each issue it says '
     + 'whether it is already filed in Linear (yes, possibly or no, with the Linear issue), its status when Sentry marks it other than unresolved, who could '

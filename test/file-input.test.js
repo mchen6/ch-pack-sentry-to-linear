@@ -1,6 +1,6 @@
 'use strict';
 // The filing tool creates only the issues the user names (Matt's decision, 12-17): `file`, the short ids the user chose
-// after seeing the drafts. Without it, no path creates: every new issue is drafted, and a comment on a definite match
+// after seeing the look's answer or the drafts. Without it, no path creates: every new issue is drafted, and a comment on a definite match
 // goes on as before. With it, only a named issue the run listed and decided can be created; a named one already
 // definitely filed gets its comment, never a second issue; a named one the run didn't list, couldn't read or couldn't
 // decide is never created, and is said in notFiled. On ch-access-linear's own write actions and store, as
@@ -72,8 +72,9 @@ const HOLDERS = {
 };
 const CREATING = ['ACME-API-1', 'ACME-API-3', 'ACME-API-5'];
 
-// Linear's side: the holders by link, a possible for issue 5, a cut list for issue 6; every save_issue recorded
-function linearSide(saves) {
+// Linear's side: the holders by link, a possible for issue 5, a cut list for issue 6; every save_issue recorded, and
+// every save_comment by the short id of the issue it is on (comments); named: with it, any save for an id not named fails
+function linearSide(saves, {comments = [], named = null, unnamed = []} = {}) {
   const made = [];
   return (tool, args) => {
     if (tool === 'get_team') return L.getTeamAnswer();
@@ -93,35 +94,44 @@ function linearSide(saves) {
     if (tool === 'save_issue') {
       const shortId = (/Sentry issue: https:\/\/[^/]+\/issues\/([A-Z0-9-]+)/.exec(args.description) || [])[1] || null;
       saves.push(shortId);
+      if (named != null && !named.includes(shortId)) { unnamed.push(['save_issue', shortId]); return new Error('a save for an id not named'); }
       const k = 90 + made.length;
       const it = L.savedIssue({id: `ENG-${k}`, uuid: L.uuidOf(k), url: urlOf(`ENG-${k}`), teamId: args.team, title: args.title, description: args.description});
       made.push(L.listItem({...it, attachments: undefined, documents: undefined}));
       return L.text(it);
     }
-    if (tool === 'save_comment') return L.saveCommentAnswer({id: L.uuidOf(800 + made.length), body: args.body});
+    if (tool === 'save_comment') {
+      const on = Object.entries(HOLDERS).find(([, x]) => x.uuid === args.issueId);
+      const shortId = on != null ? on[0] : null;
+      comments.push(shortId);
+      if (named != null && !named.includes(shortId)) { unnamed.push(['save_comment', shortId]); return new Error('a comment for an id not named'); }
+      return L.saveCommentAnswer({id: L.uuidOf(800 + made.length), body: args.body});
+    }
     return new Error(`no route for ${tool}`);
   };
 }
-function standIn(saves, items = ITEMS) {
+function standIn(saves, items = ITEMS, side = {}) {
   const sentry = (tool, args) => {
     if (tool === 'find_organizations') return sentryResult({organizations: [{slug: ORG, regionUrl: 'https://us.sentry.io', webUrl: `https://${ORG}.sentry.io`}], hasMore: false, nextCursor: null});
     if (tool === 'search_issues') return sentryResult({issues: items});
     if (args.issueId === 'ACME-API-7') return {isError: true, content: [{type: 'text', text: 'Internal Error'}]};
     return sentryResult({issue: {shortId: args.issueId, firstSeen: '2026-11-30T10:00:00Z'}, event: {tags: [{key: 'level', value: 'error'}], exceptions: []}});
   };
-  return makeStandIn({sentry, linear: linearSide(saves), clock: () => T0, partsDir: PARTS_DIR,
+  return makeStandIn({sentry, linear: linearSide(saves, side), clock: () => T0, partsDir: PARTS_DIR,
     settings: {'ch-access-sentry': {sentryOrg: ORG}, 'ch-access-linear': {linearTeam: 'ENG'}}});
 }
-async function run({file, seed = [], clock = () => T0, items} = {}) {
+async function run({file, seed = [], clock = () => T0, items, strict = false} = {}) {
   const saves = [];
-  const s = standIn(saves, items);
+  const comments = [];
+  const unnamed = [];
+  const s = standIn(saves, items, {comments, unnamed, named: strict && file !== undefined ? file : null});
   const dir = await freshStore(seed);
   fakes.real = realActions(dir, clock);
   const {readPhase} = require('../lib/read');
   const {writePhase} = require('../lib/write');
   const r = await readPhase(s.ctx, {projects: ['acme-api'], days: 14, notAfter: NOT_AFTER}, {clock});
   const out = checked(await writePhase(s.ctx, r, {notAfter: NOT_AFTER, clock, ...(file === undefined ? {} : {file})}));
-  return {out, saves, s};
+  return {out, saves, s, comments, unnamed};
 }
 const bare = (list) => list.map(({text, ...e}) => e);
 const whyOf = (out) => Object.fromEntries(out.drafted.map((d) => [d.shortId, d.why]));
@@ -138,8 +148,9 @@ test.beforeEach(() => fakes.reset());
 
 test('without file, no path creates: the new, the seen-again and the possible are drafted, the open match still gets its comment', async () => {
   for (const seed of [[], [{key: `${ORG}/ACME-API-9`, kind: 'create', at: T0 - HOUR}]]) {
-    const {out, saves, s} = await run({seed});
+    const {out, saves, s, comments} = await run({seed});
     assert.deepStrictEqual(saves, [], 'no save_issue at all');
+    assert.deepStrictEqual(comments, ['ACME-API-2'], 'the open match gets its comment, as before');
     assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind]), [['ACME-API-2', 'comment']]);
     assert.deepStrictEqual(whyOf(out), {'ACME-API-1': 'notNamed', 'ACME-API-3': 'notNamed', 'ACME-API-4': 'closedMatch', 'ACME-API-5': 'possibleMatch'});
     assert.deepStrictEqual(out.notFiled, []);
@@ -154,28 +165,45 @@ test('without file, past the cutoff too: nothing is created, and the new ones ar
   for (const id of ['ACME-API-1', 'ACME-API-3']) assert.strictEqual(whyOf(out)[id], 'notNamed', id);
 });
 
-test('with file, only the named issues the run decided are created; the rest are drafted as without it', async () => {
-  const {out, saves} = await run({file: ['ACME-API-1']});
+// (Matt, 12-17: a run with file writes only for the named ids, comments included; one without it comments as before)
+test('with file, only the named issues are written: the named ones the run decided are created, an open match not named is drafted, not commented', async () => {
+  const {out, saves, comments, unnamed} = await run({file: ['ACME-API-1'], strict: true});
+  assert.deepStrictEqual(unnamed, [], 'no save_issue or save_comment for an id not named');
   assert.deepStrictEqual(saves, ['ACME-API-1']);
-  assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind]), [['ACME-API-1', 'create'], ['ACME-API-2', 'comment']]);
-  assert.deepStrictEqual(whyOf(out), {'ACME-API-3': 'notNamed', 'ACME-API-4': 'closedMatch', 'ACME-API-5': 'possibleMatch'});
+  assert.deepStrictEqual(comments, []);
+  assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind]), [['ACME-API-1', 'create']]);
+  assert.deepStrictEqual(whyOf(out), {'ACME-API-2': 'commentNotNamed', 'ACME-API-3': 'notNamed', 'ACME-API-4': 'closedMatch', 'ACME-API-5': 'possibleMatch'});
+  const line = out.drafted.find((d) => d.shortId === 'ACME-API-2').text;
+  assert.strictEqual(line, `Drafted: this run was given other issues to file, so it didn't add this comment to ENG-2 https://linear.app/acme-example/issue/ENG-2. To add it, name its short id in the file input, or run again without it.`);
+  // (said once in the summary, only when file is given)
+  const SAID = 'Comments are added only to the named issues when the file input is given.';
+  assert.strictEqual(out.summary.split(SAID).length - 1, 1, out.summary);
+  const without = await run({});
+  assert.ok(!without.out.summary.includes(SAID), without.out.summary);
+  // (business, 12-17: said only when a comment was drafted as not named; given file with the open match named, it isn't)
+  const allNamed = await run({file: ['ACME-API-1', 'ACME-API-2']});
+  assert.ok(!allNamed.out.drafted.some((d) => d.why === 'commentNotNamed'));
+  assert.ok(!allNamed.out.summary.includes(SAID), allNamed.out.summary);
   const both = await run({file: ['ACME-API-3', 'ACME-API-1']});
   assert.deepStrictEqual(both.saves.sort(), ['ACME-API-1', 'ACME-API-3'], 'a closed match seen again is created when named');
 });
 
 test('a named possible match is created once, with the possible match it passes over; the draft names that match', async () => {
-  const {out, saves, s} = await run({file: ['ACME-API-5']});
+  const {out, saves, s, unnamed} = await run({file: ['ACME-API-5'], strict: true});
+  assert.deepStrictEqual(unnamed, []);
   assert.deepStrictEqual(saves, ['ACME-API-5']);
-  assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind]), [['ACME-API-2', 'comment'], ['ACME-API-5', 'create']], 'in the report\'s order');
+  assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind]), [['ACME-API-5', 'create']]);
   const call = s.calls.find((c) => c.remote === 'ch-access-linear/linearService.createIssue');
   assert.strictEqual(call.args.passedOver, 'ENG-55', 'it goes with the possible match it passes over');
   const sent = s.calls.find((c) => c.remote === 'linear' && c.tool === 'save_issue').args.description;
   assert.ok(sent.split('\n').includes('This may be the same as Linear issue ENG-55.'), sent);
 });
 
-test('a named issue already filed is never filed again: an open match gets its comment, a closed one not seen since stays a draft', async () => {
-  const {out, saves} = await run({file: ['ACME-API-2', 'ACME-API-4']});
+test('a named issue already filed is never filed again: a named open match gets its comment, a closed one not seen since stays a draft', async () => {
+  const {out, saves, comments, unnamed} = await run({file: ['ACME-API-2', 'ACME-API-4'], strict: true});
+  assert.deepStrictEqual(unnamed, []);
   assert.deepStrictEqual(saves, []);
+  assert.deepStrictEqual(comments, ['ACME-API-2']);
   assert.deepStrictEqual(out.written.map((w) => [w.shortId, w.kind]), [['ACME-API-2', 'comment']]);
   assert.strictEqual(whyOf(out)['ACME-API-4'], 'closedMatch');
   assert.deepStrictEqual(out.notFiled, []);
