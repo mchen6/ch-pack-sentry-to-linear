@@ -383,7 +383,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
         if (tool === 'save_comment') return A.saveCommentAnswer({id: A.uuidOf(901), body: args.body});
         throw new Error(`no ${tool} call is expected`);
       };
-      const r = await rt.run({projects: [PROJECT], file: ['ACME-API-1']});
+      const r = await rt.run({projects: [PROJECT], file: ['ACME-API-1', MATCHED]});
       assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
       const out = r.structuredContent;
 
@@ -506,7 +506,7 @@ test('the scenario in a real runtime', {timeout: 300000}, async (t) => {
         if (tool === 'list_comments') return A.listCommentsAnswer(args.issueId === A.uuidOf(1) ? [A.comment({id: A.uuidOf(901), body: firstRun.comment, createdAt: madeAt(MATCHED)})] : []);
         throw new Error(`no ${tool} call is expected`);
       };
-      const r = await rt.run({projects: [PROJECT], file: ['ACME-API-1']});
+      const r = await rt.run({projects: [PROJECT], file: ['ACME-API-1', MATCHED]});
       assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
       const out = r.structuredContent;
       // each comment is tried and refused by the write tool for that issue alone: the issue the first run created gets
@@ -582,7 +582,7 @@ test('a read-only Linear key: the save is refused with 403, the answer gives dra
     if (tool === 'save_issue' || tool === 'save_comment') return forbidden();
     throw new Error(`no ${tool} call is expected`);
   };
-  const r = await rt.run({projects: [PROJECT], file: ['ACME-API-5']});
+  const r = await rt.run({projects: [PROJECT], file: [NEW, MATCHED]});
   assert.strictEqual(r.isError, false, JSON.stringify(r).slice(0, 800));
   const out = r.structuredContent;
   // the first write is refused for the key's scope, said once; writing stops, and the rest is drafted untried

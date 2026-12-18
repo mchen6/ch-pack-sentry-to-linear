@@ -103,25 +103,35 @@ test('the largest answer: ten issues, every list at its fullest, the longest ids
 test('the file input is said where it is read: its field, the tool\'s description, the README and its limits, and the answer\'s summary', () => {
   const props = schema.reportService.sentry_to_linear.input.properties;
   assert.strictEqual(props.file.title, 'the issues to file, by Sentry short id');
-  assert.strictEqual(props.file.description, 'The short ids of the drafts the user chose to file, after seeing them. Only these are created. One with a possible match '
+  // (business's words, 12-17: the user may name them from the look's answer as well as from the drafts)
+  assert.strictEqual(props.file.description, 'The short ids the user chose to file, after seeing them in the look\'s answer or the drafts. Only these are created, and only when this run lists them. One with a possible match '
     + 'is created saying it may be the same; one matching an open Linear issue gets its comment instead; one matching a closed one stays a draft. '
-    + 'Left out, no new issue is created.');
+    + 'Given, nothing else is written: an open match not named gets no comment. Left out, no new issue is created, and open matches get their comments, within the limits.');
   assert.strictEqual(schema.reportService.sentry_to_linear.output.properties.notFiled.title, 'named to be filed, but not filed, and why');
-  const SAID = ['Every new issue is drafted, and created only when its short id is in the file input. That input is for the issues the user names '
-    + 'after seeing the drafts: a caller gives no id the user didn\'t name.',
+  const SAID = ['Every new issue is drafted, and created only when its short id is in the file input. That input is for the issues this run lists that the user names '
+    + 'after seeing the look\'s answer or the drafts: a caller gives no id the user didn\'t name.',
   'A named issue with a possible match is created saying it may be the same. A match to a closed Linear issue stays a draft even when named. '
     + 'The exception is a completed one Sentry has seen again since: named, it gets a new issue that names the closed one. A write stopped by a limit '
     + 'or the run\'s time limit isn\'t made, and its draft is in the answer.',
   'drafted (and why), and not filed (an issue named that this run didn\'t list, read or decide, and why).'];
   const {description} = api.device.serviceList['urn:ch-packs:serviceID:reportService'].actionList[0];
   const readme = require('./fixtures/text-lines').linesOf(path.join(__dirname, '..', 'README.md'));
+  // (business's words, 12-17: a run given ids writes for them alone, comments included)
+  SAID.push('It matches each to Linear in the team the linearTeam setting names, and adds a comment to an open matched issue, unless the file input is '
+    + 'given and doesn\'t name it.',
+  'It comments where Linear already has the issue, and creates only the issues named in the file input; given that input, it writes only for the '
+    + 'issues named there, comments included.');
   for (const s of SAID) {
     assert.ok(description.includes(s), s);
     assert.ok(readme.some((l) => l.includes(s)), s);
   }
-  for (const l of ['- An issue someone wrote in Linear without the Sentry link may not be recognised: the look then says it isn\'t filed, and the filing tool '
-    + 'drafts it as new. Check Linear before you name such a draft to be filed.',
-  '- The filing tool creates a new issue only when its short id is given in the file input. Without it, a run only adds comments and drafts the rest.']) {
+  // (business's words, 12-17: the 10 are one search's, across all the run's projects, and only they can be filed in that run)
+  for (const l of ['- It handles at most 10 Sentry issues a run: the most frequent unresolved ones last seen in its window, across all its projects. Only those '
+    + 'can be filed in that run. Fewer projects or a shorter window may list others; an issue no run lists, such as a resolved one, can\'t be filed by this pack.',
+  '- The filing tool creates a new issue only when its short id is given in the file input, and then writes only for the issues named there, '
+    + 'comments included. Without it, a run only adds comments and drafts the rest.',
+  '- An issue someone wrote in Linear without the Sentry link may not be recognised: the look then says it isn\'t filed, and the filing tool '
+    + 'drafts it as new. Check Linear before you name such a draft to be filed.']) {
     assert.ok(readme.includes(l), l);
   }
   const {summaryText} = require('../lib/texts');
@@ -135,10 +145,10 @@ test('the module\'s description says what both tools do in its first sentence, w
   const d = api.device.modelDescription;
   const first = d.slice(0, d.indexOf('. ') + 1);
   assert.ok(first.length > 0 && first.length <= 300, `${first.length}: ${first}`);
-  // (business's words pending, 12-17)
+  // (business's words, 12-17: a run given ids writes for them alone)
   assert.strictEqual(first, 'Two tools for a Sentry organization\'s unresolved errors: sentry_to_linear_lookup says which are filed in Linear and who '
-    + 'could look at them, and writes nothing; sentry_to_linear comments on the issues already open in Linear, drafts the rest, and creates only the '
-    + 'ones the user names.');
+    + 'could look at them, and writes nothing; sentry_to_linear comments on open Linear matches and drafts the rest, or, given the short ids the user '
+    + 'names, writes only for those.');
   assert.ok(!/for each, where it can/.test(d), d);
   const readme = require('./fixtures/text-lines').linesOf(path.join(__dirname, '..', 'README.md'));
   assert.strictEqual(readme[2], d);
