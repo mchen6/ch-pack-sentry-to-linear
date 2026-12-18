@@ -897,7 +897,7 @@ test('the look in a real runtime: listed as read-only, it reads Linear and never
     assert.deepStrictEqual(out.issues.map((x) => [x.shortId, x.writeNotFinished]).sort(), [[NEW, false], [MATCHED, false], [STARTED, true]], `look ${n}`);
     assert.strictEqual(out.writesUnread, false, `look ${n}`);
     for (const s of [`${MATCHED}: filed as ENG-2.`, `${NEW}: not filed.`, `${STARTED}: not filed. A write from this machine for it isn't known to have finished.`,
-      `Nobody found for ${NEW}, ${MATCHED} and ${STARTED}: the githubRepos setting names no repository for ${PROJECT}.`]) {
+      `Nobody found for ${NEW}, ${MATCHED} and ${STARTED}: the githubRepos setting names no repository for ${PROJECT}; set it with ch-local's \`settings set ch-pack-sentry-to-linear.githubRepos\` command, in your own terminal; the setting holds every project's repository in one value.`]) {
       assert.ok(out.summary.includes(s), `look ${n}: ${out.summary}`);
     }
     assert.ok(tools('linear').every((x) => READS.includes(x)), `look ${n}: ${tools('linear')}`);
